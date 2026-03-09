@@ -2,6 +2,8 @@ import { FastifyInstance } from 'fastify';
 import { query, queryOne } from '../db/pool.js';
 import { badRequest, notFound } from '../utils/errors.js';
 import { requireAuth } from '../middleware/requireAuth.js';
+import { getIO } from '../plugins/socket.js';
+import { startGameTimers } from '../services/gameTimer.js';
 import type { DbPlayer, DbGame } from '../types/index.js';
 
 export async function playerRoutes(app: FastifyInstance) {
@@ -45,6 +47,17 @@ export async function playerRoutes(app: FastifyInstance) {
           `INSERT INTO game_events (game_id, event_type) VALUES ($1, $2)`,
           [game.id, 'game_started'],
         );
+
+        // Start game timers (photo rounds, zone damage, game clock)
+        startGameTimers(game.id);
+
+        // Notify all players via socket
+        const io = getIO();
+        io.to(`game:${game.id}`).emit('game:started', {
+          started_at: new Date().toISOString(),
+          round_duration_s: game.round_duration_s,
+        });
+
         return { ok: true, game_started: true };
       }
     }
