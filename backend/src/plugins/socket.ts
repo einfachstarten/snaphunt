@@ -204,7 +204,7 @@ export function setupSocketIO(server: HttpServer) {
         `SELECT id, role, display_name,
                 ST_Y(current_position) as lat, ST_X(current_position) as lng
          FROM players
-         WHERE game_id = $1 AND role != 'master' AND current_position IS NOT NULL`,
+         WHERE game_id = $1 AND current_position IS NOT NULL`,
         [player.game_id],
       );
 

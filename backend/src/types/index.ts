@@ -26,7 +26,8 @@ export interface DbPlayer {
   id: string;
   game_id: string;
   display_name: string;
-  role: 'hunter' | 'hunted' | 'master';
+  role: 'hunter' | 'hunted';
+  is_master: boolean;
   session_token: string;
   hp: number;
   is_captured: boolean;

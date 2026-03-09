@@ -171,7 +171,6 @@ function startGameClock(gameId: string) {
       `SELECT p.id, p.hp FROM players p
        JOIN games g ON p.game_id = g.id
        WHERE p.game_id = $1
-         AND p.role != 'master'
          AND p.is_captured = false
          AND p.current_position IS NOT NULL
          AND NOT ST_Contains(g.play_area, p.current_position)`,

@@ -43,7 +43,8 @@ CREATE TABLE players (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     game_id         UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
     display_name    VARCHAR(50) NOT NULL,
-    role            VARCHAR(10) NOT NULL CHECK (role IN ('hunter','hunted','master')),
+    role            VARCHAR(10) NOT NULL CHECK (role IN ('hunter','hunted')),
+    is_master       BOOLEAN NOT NULL DEFAULT false,
     session_token   VARCHAR(64) NOT NULL UNIQUE,
 
     hp              REAL NOT NULL DEFAULT 100.0,

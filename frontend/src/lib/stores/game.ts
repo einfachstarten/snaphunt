@@ -1,7 +1,7 @@
 import { writable, derived } from 'svelte/store';
 
 export type Screen = 'loading' | 'home' | 'create' | 'lobby' | 'starting' | 'game' | 'finished';
-export type Role = 'hunter' | 'hunted' | 'master';
+export type Role = 'hunter' | 'hunted';
 
 export interface Player {
   id: string;
@@ -10,6 +10,7 @@ export interface Player {
   hp: number;
   is_captured: boolean;
   is_ready: boolean;
+  is_master: boolean;
   pings_remaining?: number;
 }
 
@@ -45,6 +46,7 @@ export const screen = writable<Screen>('loading');
 export const gameState = writable<GameState | null>(null);
 export const currentPlayer = writable<Player | null>(null);
 export const myRole = writable<Role | null>(null);
+export const isMaster = writable(false);
 export const photos = writable<PhotoEntry[]>([]);
 export const timeRemaining = writable<number | null>(null);
 export const photoDeadline = writable<string | null>(null);

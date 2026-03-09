@@ -3,11 +3,12 @@
   import { api } from '$lib/api';
   import { connectSocket, emitLocation, emitPing, emitCaptureRequest, emitCaptureConfirm, emitCaptureDeny } from '$lib/stores/socket';
   import {
-    screen, gameState, currentPlayer, myRole, photos,
+    screen, gameState, currentPlayer, myRole, isMaster, photos,
     timeRemaining, photoDeadline, revealedPositions, pingPositions,
-    inZone, captureRequest, gameResult, showToast, type Screen
+    inZone, captureRequest, gameResult, showToast
   } from '$lib/stores/game';
   import GameMap from '$lib/components/GameMap.svelte';
+  import AreaDrawer from '$lib/components/AreaDrawer.svelte';
   import PhotoFeed from '$lib/components/PhotoFeed.svelte';
   import PhotoUpload from '$lib/components/PhotoUpload.svelte';
 
@@ -16,6 +17,8 @@
   let playerName = $state('');
   let selectedRole = $state<'hunter' | 'hunted'>('hunter');
   let gameName = $state('');
+  let createName = $state('');
+  let createRole = $state<'hunter' | 'hunted'>('hunter');
   let loading = $state(false);
 
   // Game info when joining
@@ -25,18 +28,21 @@
   let watchId: number | null = null;
   let myPosition = $state<{ lat: number; lng: number } | null>(null);
 
+  // Capture target selection
+  let showCaptureList = $state(false);
+  let huntedPlayers = $state<any[]>([]);
+
   // Timer
   let timerInterval: ReturnType<typeof setInterval> | null = null;
 
   onMount(async () => {
-    // Check for existing session
     try {
       const data = await api.me();
       if (data.player) {
         currentPlayer.set(data.player);
         myRole.set(data.player.role);
+        isMaster.set(data.player.is_master ?? false);
 
-        // Load game state
         const gs = await api.getGame(data.player.game_id);
         gameState.set(gs);
 
@@ -76,6 +82,7 @@
       const data = await api.join(joinCode, playerName, selectedRole);
       currentPlayer.set(data.player);
       myRole.set(data.player.role);
+      isMaster.set(false);
 
       const gs = await api.getGame(data.game.id);
       gameState.set(gs);
@@ -90,13 +97,21 @@
   }
 
   async function createGame() {
-    if (!gameName) return;
+    if (!gameName || !createName) return;
     loading = true;
     try {
-      const data = await api.createGame({ name: gameName });
-      currentPlayer.set({ id: data.master.id, display_name: 'Game Master', role: 'master', hp: 100, is_captured: false, is_ready: false });
-      myRole.set('master');
-      gameState.set(data.game);
+      const data = await api.createGame({ name: gameName, display_name: createName, role: createRole });
+      currentPlayer.set({
+        id: data.player.id,
+        display_name: createName,
+        role: createRole,
+        hp: 100,
+        is_captured: false,
+        is_ready: false,
+        is_master: true,
+      });
+      myRole.set(createRole);
+      isMaster.set(true);
 
       const gs = await api.getGame(data.game.id);
       gameState.set(gs);
@@ -105,6 +120,21 @@
       screen.set('lobby');
     } catch (e: any) {
       showToast(e.message);
+    }
+    loading = false;
+  }
+
+  async function handleAreaSet(e: CustomEvent<any>) {
+    const gs = $gameState;
+    if (!gs) return;
+    loading = true;
+    try {
+      await api.setArea(gs.id, e.detail);
+      const updated = await api.getGame(gs.id);
+      gameState.set(updated);
+      showToast('Spielfeld gesetzt!');
+    } catch (err: any) {
+      showToast(err.message);
     }
     loading = false;
   }
@@ -135,7 +165,6 @@
         loadPhotos();
       }
       currentPlayer.update(p => p ? { ...p, is_ready: true } : p);
-      // Refresh game state
       const gs = $gameState;
       if (gs) {
         const updated = await api.getGame(gs.id);
@@ -159,9 +188,7 @@
         myPosition = { lat, lng };
         emitLocation(lat, lng);
       },
-      (err) => {
-        console.warn('GPS error:', err);
-      },
+      (err) => console.warn('GPS error:', err),
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
     );
   }
@@ -194,8 +221,20 @@
     } catch { /* ignore */ }
   }
 
-  function handleUsePing() {
-    emitPing();
+  async function openCaptureList() {
+    const gs = $gameState;
+    if (!gs) return;
+    try {
+      const state = await api.getGame(gs.id);
+      huntedPlayers = (state.players || []).filter((p: any) => p.role === 'hunted' && !p.is_captured);
+      showCaptureList = true;
+    } catch { /* ignore */ }
+  }
+
+  function handleCapture(huntedId: string) {
+    emitCaptureRequest(huntedId);
+    showCaptureList = false;
+    showToast('Fang-Anfrage gesendet!');
   }
 
   function formatTime(seconds: number | null): string {
@@ -206,17 +245,13 @@
   }
 
   async function handleLeave() {
-    try {
-      await api.leave();
-    } catch { /* ignore */ }
+    try { await api.leave(); } catch { /* ignore */ }
     gameState.set(null);
     currentPlayer.set(null);
     myRole.set(null);
+    isMaster.set(false);
     screen.set('home');
-    if (watchId !== null) {
-      navigator.geolocation.clearWatch(watchId);
-      watchId = null;
-    }
+    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
     if (timerInterval) clearInterval(timerInterval);
   }
 
@@ -325,7 +360,31 @@
 
       <div class="card flex-col gap-md">
         <input type="text" placeholder="Spielname" maxlength="100" bind:value={gameName} />
-        <button class="btn-primary btn-full" onclick={createGame} disabled={loading || !gameName}>
+        <input type="text" placeholder="Dein Name" maxlength="50" bind:value={createName} />
+
+        <div>
+          <span class="text-muted" style="font-size:13px;">Deine Rolle</span>
+          <div class="flex-row gap-sm" style="margin-top:6px;">
+            <button
+              class:btn-primary={createRole === 'hunter'}
+              class:btn-secondary={createRole !== 'hunter'}
+              onclick={() => createRole = 'hunter'}
+              style="flex:1;"
+            >
+              Jäger
+            </button>
+            <button
+              class:btn-primary={createRole === 'hunted'}
+              class:btn-secondary={createRole !== 'hunted'}
+              onclick={() => createRole = 'hunted'}
+              style="flex:1;"
+            >
+              Gejagter
+            </button>
+          </div>
+        </div>
+
+        <button class="btn-primary btn-full" onclick={createGame} disabled={loading || !gameName || !createName}>
           {loading ? 'Erstelle...' : 'Spiel erstellen'}
         </button>
       </div>
@@ -351,23 +410,28 @@
         {#if $gameState?.players}
           {#each $gameState.players as player}
             <div class="flex-row space-between" style="padding:8px 0;">
-              <span>{player.display_name}</span>
-              <span class="badge" class:badge-hunter={player.role === 'hunter'} class:badge-hunted={player.role === 'hunted'} class:badge-master={player.role === 'master'}>
-                {player.role === 'hunter' ? 'Jäger' : player.role === 'hunted' ? 'Gejagter' : 'Master'}
+              <span>
+                {player.display_name}
+                {#if player.is_master}<span style="font-size:11px;color:var(--yellow);">★</span>{/if}
+              </span>
+              <span class="badge" class:badge-hunter={player.role === 'hunter'} class:badge-hunted={player.role === 'hunted'}>
+                {player.role === 'hunter' ? 'Jäger' : 'Gejagter'}
               </span>
             </div>
           {/each}
         {/if}
       </div>
 
-      {#if $myRole === 'master'}
-        <div class="card flex-col gap-md">
-          <h2>Spielfeld</h2>
-          <p class="text-muted">Zeichne das Spielfeld auf der Karte (kommt in Phase 3). Nutze vorerst die API direkt.</p>
-        </div>
-        <button class="btn-primary btn-full" onclick={handleStartGame} disabled={loading}>
-          {loading ? 'Starte...' : 'Spiel starten'}
-        </button>
+      {#if $isMaster}
+        <AreaDrawer gameState={$gameState} on:areaSet={handleAreaSet} />
+
+        {#if $gameState?.play_area}
+          <button class="btn-primary btn-full" onclick={handleStartGame} disabled={loading}>
+            {loading ? 'Starte...' : 'Spiel starten'}
+          </button>
+        {:else}
+          <p class="text-muted" style="text-align:center;">Zuerst Spielfeld zeichnen, dann starten.</p>
+        {/if}
       {:else}
         <div class="card" style="text-align:center;">
           <p class="text-muted">Warte auf den Game Master...</p>
@@ -376,7 +440,7 @@
     </div>
   </div>
 
-<!-- STARTING SCREEN (go to start position) -->
+<!-- STARTING SCREEN -->
 {:else if $screen === 'starting'}
   <div class="screen screen-center">
     <div class="flex-col gap-lg" style="width:100%;text-align:center;">
@@ -399,8 +463,8 @@
           <p class="text-green">Bereit! Warte auf andere Spieler...</p>
           {#if $gameState?.players}
             <p class="text-muted" style="margin-top:8px;">
-              {$gameState.players.filter(p => p.is_ready && p.role !== 'master').length} /
-              {$gameState.players.filter(p => p.role !== 'master').length} bereit
+              {$gameState.players.filter(p => p.is_ready).length} /
+              {$gameState.players.length} bereit
             </p>
           {/if}
         </div>
@@ -415,8 +479,8 @@
     <div style="padding:12px 16px;background:var(--bg-card);display:flex;align-items:center;justify-content:space-between;gap:8px;">
       <div class="flex-col">
         <span style="font-size:12px;color:var(--text-muted);">{$gameState?.name}</span>
-        <span class="badge" class:badge-hunter={$myRole === 'hunter'} class:badge-hunted={$myRole === 'hunted'} class:badge-master={$myRole === 'master'}>
-          {$myRole === 'hunter' ? 'Jäger' : $myRole === 'hunted' ? 'Gejagter' : 'Master'}
+        <span class="badge" class:badge-hunter={$myRole === 'hunter'} class:badge-hunted={$myRole === 'hunted'}>
+          {$myRole === 'hunter' ? 'Jäger' : 'Gejagter'}
         </span>
       </div>
 
@@ -460,12 +524,12 @@
 
       {#if $myRole === 'hunter'}
         <div class="flex-row gap-sm">
-          <button class="btn-primary" style="flex:1;" onclick={() => {/* TODO: show player list to capture */}}>
+          <button class="btn-primary" style="flex:1;" onclick={openCaptureList}>
             Fangen melden
           </button>
           <button
             class="btn-secondary"
-            onclick={handleUsePing}
+            onclick={() => emitPing()}
             disabled={!$currentPlayer?.pings_remaining}
           >
             PING ({$currentPlayer?.pings_remaining ?? 0})
@@ -473,12 +537,30 @@
         </div>
       {/if}
 
-      {#if ($myRole === 'hunter' || $myRole === 'master') && $photos.length > 0}
+      {#if $myRole === 'hunter' && $photos.length > 0}
         <PhotoFeed photos={$photos} />
       {/if}
     </div>
 
-    <!-- Capture Request Modal -->
+    <!-- Capture Target Selection -->
+    {#if showCaptureList}
+      <div style="position:fixed;inset:0;background:rgba(0,0,0,0.8);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px;">
+        <div class="card flex-col gap-md" style="max-width:320px;width:100%;">
+          <h2>Wen hast du gefangen?</h2>
+          {#each huntedPlayers as hp}
+            <button class="btn-secondary btn-full" onclick={() => handleCapture(hp.id)}>
+              {hp.display_name}
+            </button>
+          {/each}
+          {#if huntedPlayers.length === 0}
+            <p class="text-muted">Keine Gejagten mehr übrig.</p>
+          {/if}
+          <button class="btn-secondary" onclick={() => showCaptureList = false}>Abbrechen</button>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Capture Request Modal (for hunted) -->
     {#if $captureRequest}
       <div style="position:fixed;inset:0;background:rgba(0,0,0,0.8);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px;">
         <div class="card flex-col gap-md" style="text-align:center;max-width:320px;">

@@ -138,7 +138,7 @@ export async function photoRoutes(app: FastifyInstance) {
     const gameId = request.session.game_id;
 
     let photos;
-    if (request.session.role === 'hunter' || request.session.role === 'master') {
+    if (request.session.role === 'hunter' || request.session.is_master) {
       // Hunters see all photos
       photos = await query(
         `SELECT p.id, p.file_path, p.thumb_path, p.created_at,

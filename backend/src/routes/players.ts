@@ -28,14 +28,14 @@ export async function playerRoutes(app: FastifyInstance) {
       [request.session.player_id],
     );
 
-    // Check if ALL non-master players are ready
+    // Check if ALL players are ready
     const game = await queryOne<DbGame>(
       'SELECT * FROM games WHERE id = $1',
       [request.session.game_id],
     );
     if (game && game.status === 'starting') {
       const notReady = await queryOne<{ cnt: string }>(
-        "SELECT count(*) as cnt FROM players WHERE game_id = $1 AND role != 'master' AND is_ready = false",
+        'SELECT count(*) as cnt FROM players WHERE game_id = $1 AND is_ready = false',
         [game.id],
       );
       if (parseInt(notReady?.cnt || '0', 10) === 0) {

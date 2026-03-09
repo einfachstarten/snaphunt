@@ -8,10 +8,12 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 
 export async function gameRoutes(app: FastifyInstance) {
-  // Create game
-  app.post<{ Body: CreateGameBody }>('/', async (request, reply) => {
+  // Create game — master picks name + role
+  app.post<{ Body: CreateGameBody & { display_name: string; role: 'hunter' | 'hunted' } }>('/', async (request, reply) => {
     const body = request.body;
     if (!body.name || body.name.length < 2) throw badRequest('Name required (min 2 chars)');
+    if (!body.display_name || body.display_name.length < 2) throw badRequest('Display name required');
+    if (!body.role || !['hunter', 'hunted'].includes(body.role)) throw badRequest('Role must be hunter or hunted');
 
     // Generate unique join code
     let joinCode = '';
@@ -39,13 +41,14 @@ export async function gameRoutes(app: FastifyInstance) {
     );
     const game = games[0];
 
-    // Create master player + session
+    // Create master player with chosen role
     const sessionToken = crypto.randomBytes(32).toString('hex');
+    const pings = body.role === 'hunter' ? (body.ping_count ?? 1) : 0;
     const players = await query<DbPlayer>(
-      `INSERT INTO players (game_id, display_name, role, session_token, pings_remaining)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO players (game_id, display_name, role, is_master, session_token, pings_remaining)
+       VALUES ($1, $2, $3, true, $4, $5)
        RETURNING *`,
-      [game.id, 'Game Master', 'master', sessionToken, 0],
+      [game.id, body.display_name, body.role, sessionToken, pings],
     );
     const master = players[0];
 
@@ -81,7 +84,7 @@ export async function gameRoutes(app: FastifyInstance) {
           ping_count: game.ping_count,
         },
       },
-      master: { id: master.id, role: master.role },
+      player: { id: master.id, role: master.role, is_master: true },
     };
   });
 
@@ -93,9 +96,9 @@ export async function gameRoutes(app: FastifyInstance) {
     if (!game) throw notFound('Game');
     if (game.id !== request.session.game_id) throw forbidden('Not in this game');
 
-    const players = await query<DbPlayer>(
-      `SELECT id, display_name, role, hp, is_captured, is_ready
-       FROM players WHERE game_id = $1 ORDER BY role, display_name`,
+    const players = await query(
+      `SELECT id, display_name, role, is_master, hp, is_captured, is_ready
+       FROM players WHERE game_id = $1 ORDER BY is_master DESC, role, display_name`,
       [game.id],
     );
 
@@ -151,7 +154,7 @@ export async function gameRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string }; Body: Partial<CreateGameBody> }>('/:id', {
     preHandler: requireAuth,
   }, async (request) => {
-    if (request.session.role !== 'master') throw forbidden('Only master can update');
+    if (!request.session.is_master) throw forbidden('Only master can update');
     const game = await queryOne<DbGame>('SELECT * FROM games WHERE id = $1', [request.params.id]);
     if (!game) throw notFound('Game');
     if (game.status !== 'lobby') throw forbidden('Cannot update active game');
@@ -183,7 +186,7 @@ export async function gameRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string }; Body: UpdateGameAreaBody }>('/:id/area', {
     preHandler: requireAuth,
   }, async (request) => {
-    if (request.session.role !== 'master') throw forbidden('Only master can set area');
+    if (!request.session.is_master) throw forbidden('Only master can set area');
     const game = await queryOne<DbGame>('SELECT * FROM games WHERE id = $1', [request.params.id]);
     if (!game) throw notFound('Game');
     if (game.status !== 'lobby') throw forbidden('Cannot update active game');
@@ -233,16 +236,15 @@ export async function gameRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/:id/start', {
     preHandler: requireAuth,
   }, async (request) => {
-    if (request.session.role !== 'master') throw forbidden('Only master can start');
+    if (!request.session.is_master) throw forbidden('Only master can start');
     const game = await queryOne<DbGame>('SELECT * FROM games WHERE id = $1', [request.params.id]);
     if (!game) throw notFound('Game');
     if (game.status !== 'lobby') throw forbidden('Game not in lobby');
     if (!game.play_area) throw badRequest('Play area not set');
 
-    // Check minimum players
+    // Check minimum players — need at least 1 hunter and 1 hunted
     const playerCounts = await query<{ role: string; cnt: string }>(
-      `SELECT role, count(*) as cnt FROM players
-       WHERE game_id = $1 AND role != 'master' GROUP BY role`,
+      'SELECT role, count(*) as cnt FROM players WHERE game_id = $1 GROUP BY role',
       [game.id],
     );
     const counts: Record<string, number> = {};
@@ -251,14 +253,13 @@ export async function gameRoutes(app: FastifyInstance) {
       throw badRequest('Need at least 1 hunter and 1 hunted');
     }
 
-    // Generate start positions within play area (spread out)
+    // Generate start positions for ALL players (master included)
     const allPlayers = await query<DbPlayer>(
-      "SELECT id FROM players WHERE game_id = $1 AND role != 'master'",
+      'SELECT id FROM players WHERE game_id = $1',
       [game.id],
     );
 
     const totalPlayers = allPlayers.length;
-    // Generate enough random points, then assign
     const points = await query<{ geom: string; idx: number }>(
       `SELECT (ST_Dump(ST_GeneratePoints(play_area, $1))).geom,
               generate_series(1, $1) as idx
