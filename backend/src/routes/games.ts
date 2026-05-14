@@ -3,6 +3,7 @@ import { query, queryOne } from '../db/pool.js';
 import { generateCode } from '../utils/codes.js';
 import { badRequest, notFound, forbidden } from '../utils/errors.js';
 import { requireAuth } from '../middleware/requireAuth.js';
+import { getUserFromRequest } from '../middleware/requireUser.js';
 import type { CreateGameBody, UpdateGameAreaBody, DbGame, DbPlayer } from '../types/index.js';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
@@ -69,11 +70,13 @@ export async function gameRoutes(app: FastifyInstance) {
     // Create master player with chosen role — all players get pings
     const sessionToken = crypto.randomBytes(32).toString('hex');
     const pings = game.ping_count;
+    // Link the player to a logged-in account if there is one (NULL for guests).
+    const accountUser = await getUserFromRequest(request);
     const players = await query<DbPlayer>(
-      `INSERT INTO players (game_id, display_name, role, is_master, session_token, pings_remaining)
-       VALUES ($1, $2, $3, true, $4, $5)
+      `INSERT INTO players (game_id, display_name, role, is_master, session_token, pings_remaining, user_id)
+       VALUES ($1, $2, $3, true, $4, $5, $6)
        RETURNING *`,
-      [game.id, body.display_name, body.role, sessionToken, pings],
+      [game.id, body.display_name, body.role, sessionToken, pings, accountUser?.id ?? null],
     );
     const master = players[0];
 

@@ -8,6 +8,7 @@ import { config } from './config.js';
 import { gameRoutes } from './routes/games.js';
 import { playerRoutes } from './routes/players.js';
 import { authRoutes } from './routes/auth.js';
+import { accountRoutes } from './routes/account.js';
 import { photoRoutes } from './routes/photos.js';
 import { AppError } from './utils/errors.js';
 import { setupSocketIO } from './plugins/socket.js';
@@ -78,6 +79,7 @@ await query('UPDATE players SET is_online = false WHERE is_online = true');
 
 // Routes
 await app.register(authRoutes, { prefix: '/api/auth' });
+await app.register(accountRoutes, { prefix: '/api/account' });
 await app.register(gameRoutes, { prefix: '/api/games' });
 await app.register(playerRoutes, { prefix: '/api/players' });
 await app.register(photoRoutes, { prefix: '/api/photos' });

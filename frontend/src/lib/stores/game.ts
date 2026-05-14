@@ -1,7 +1,23 @@
 import { writable, derived } from 'svelte/store';
 
-export type Screen = 'loading' | 'home' | 'create' | 'lobby' | 'starting' | 'game' | 'finished';
+export type Screen = 'loading' | 'home' | 'create' | 'lobby' | 'starting' | 'game' | 'finished' | 'account' | 'profile';
 export type Role = 'hunter' | 'hunted';
+
+export interface UserStats {
+  games_played: number;
+  games_won: number;
+  total_distance_m: number;
+  total_captures: number;
+  total_photos: number;
+  total_play_time_s: number;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  display_name: string;
+  stats: UserStats;
+}
 
 export type PlayerStatus = 'active' | 'disconnected' | 'left' | 'eliminated';
 
@@ -69,6 +85,8 @@ export interface PhotoEntry {
 export const screen = writable<Screen>('loading');
 export const gameState = writable<GameState | null>(null);
 export const currentPlayer = writable<Player | null>(null);
+// Logged-in account (optional — guests have currentUser = null)
+export const currentUser = writable<User | null>(null);
 export const myRole = writable<Role | null>(null);
 export const isMaster = writable(false);
 export const photos = writable<PhotoEntry[]>([]);

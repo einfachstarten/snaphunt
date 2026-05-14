@@ -6,7 +6,7 @@
     screen, gameState, currentPlayer, myRole, isMaster, photos,
     timeRemaining, photoDeadline, revealedPositions, pingPositions,
     inZone, captureRequest, gameResult, showToast, teammatePositions,
-    currentZone, zonePhase,
+    currentZone, zonePhase, currentUser,
     type GameResults
   } from '$lib/stores/game';
   import GameMap from '$lib/components/GameMap.svelte';
@@ -36,6 +36,13 @@
 
   // Game info when joining
   let gameInfo = $state<any>(null);
+
+  // Account (username + PIN, optional)
+  let accountMode = $state<'login' | 'register'>('login');
+  let accountUsername = $state('');
+  let accountPin = $state('');
+  let accountError = $state('');
+  let accountLoading = $state(false);
 
   // ── Duration Dial ──
   const DIAL_MIN = 5;
@@ -248,6 +255,16 @@
       gateRequired = false; // if gate check fails, let through
     }
 
+    // Account check — optional, orthogonal to the game session
+    try {
+      const acc = await api.account.me();
+      if (acc.user) {
+        currentUser.set(acc.user);
+        if (!playerName) playerName = acc.user.display_name;
+        if (!createName) createName = acc.user.display_name;
+      }
+    } catch { /* not logged in — guests play fine */ }
+
     try {
       const data = await api.me();
       if (data.player) {
@@ -363,6 +380,46 @@
       showToast(e.message);
     }
     loading = false;
+  }
+
+  // ── Account (username + PIN, optional) ──
+  async function submitAccount() {
+    if (accountUsername.trim().length < 3 || !/^\d{6}$/.test(accountPin)) {
+      accountError = 'Name (min. 3 Zeichen) und 6-stelliger PIN';
+      return;
+    }
+    accountLoading = true;
+    accountError = '';
+    try {
+      const data = accountMode === 'register'
+        ? await api.account.register(accountUsername.trim(), accountPin)
+        : await api.account.login(accountUsername.trim(), accountPin);
+      currentUser.set(data.user);
+      playerName = data.user.display_name;
+      createName = data.user.display_name;
+      accountUsername = '';
+      accountPin = '';
+      showToast(accountMode === 'register' ? 'Account erstellt!' : 'Angemeldet!');
+      screen.set('home');
+    } catch (e: any) {
+      accountError = e.message;
+    }
+    accountLoading = false;
+  }
+
+  async function logoutAccount() {
+    try { await api.account.logout(); } catch { /* ignore */ }
+    currentUser.set(null);
+    showToast('Abgemeldet');
+    screen.set('home');
+  }
+
+  async function openProfile() {
+    try {
+      const data = await api.account.me();
+      if (data.user) currentUser.set(data.user);
+    } catch { /* keep cached */ }
+    screen.set('profile');
   }
 
   async function handleAreaSet(e: CustomEvent<any>) {
@@ -979,6 +1036,81 @@
       <button class="btn-secondary btn-full" onclick={() => screen.set('create')}>
         NEUES SPIEL ERSTELLEN
       </button>
+
+      {#if $currentUser}
+        <button class="account-chip" onclick={openProfile}>
+          Eingeloggt als <strong>{$currentUser.display_name}</strong> &middot; Profil
+        </button>
+      {:else}
+        <button class="account-chip" onclick={() => { accountError = ''; screen.set('account'); }}>
+          Account anmelden oder erstellen
+        </button>
+      {/if}
+    </div>
+  </div>
+
+<!-- ═══════════════════════════════════════════
+     ACCOUNT (Login / Register)
+     ═══════════════════════════════════════════ -->
+{:else if $screen === 'account'}
+  <div class="screen screen-center">
+    <div class="flex-col gap-lg" style="width:100%;text-align:center;">
+      <div class="brand">
+        <div class="brand-mark">SNAPHUNT</div>
+        <div class="brand-sub">{accountMode === 'register' ? 'ACCOUNT ERSTELLEN' : 'ANMELDEN'}</div>
+      </div>
+
+      <div class="card flex-col gap-md">
+        <div class="role-select">
+          <button class="role-btn" class:role-btn-hunted-active={accountMode === 'login'} onclick={() => { accountMode = 'login'; accountError = ''; }}>ANMELDEN</button>
+          <button class="role-btn" class:role-btn-hunted-active={accountMode === 'register'} onclick={() => { accountMode = 'register'; accountError = ''; }}>NEU</button>
+        </div>
+
+        <input type="text" placeholder="Name" maxlength="30" bind:value={accountUsername} />
+        <input type="text" inputmode="numeric" placeholder="6-stelliger PIN" maxlength="6" bind:value={accountPin} />
+
+        {#if accountError}
+          <div style="color:var(--hunter);font-size:12px;font-family:var(--font-mono);">{accountError}</div>
+        {/if}
+
+        <button class="btn-primary btn-full" onclick={submitAccount} disabled={accountLoading}>
+          {accountLoading ? 'MOMENT...' : (accountMode === 'register' ? 'ACCOUNT ERSTELLEN' : 'ANMELDEN')}
+        </button>
+      </div>
+
+      <button class="account-chip" onclick={() => screen.set('home')}>Zurueck</button>
+    </div>
+  </div>
+
+<!-- ═══════════════════════════════════════════
+     PROFIL (Account-Stats)
+     ═══════════════════════════════════════════ -->
+{:else if $screen === 'profile'}
+  <div class="screen screen-center">
+    <div class="flex-col gap-lg" style="width:100%;text-align:center;">
+      <div class="brand">
+        <div class="brand-mark">{$currentUser?.display_name ?? 'PROFIL'}</div>
+        <div class="brand-sub">DEIN PROFIL</div>
+      </div>
+
+      {#if $currentUser}
+        <div class="card">
+          <div class="section-label">SPORT-STATS</div>
+          <div class="stats-grid">
+            <div class="stat-cell"><div class="stat-val">{$currentUser.stats.games_played}</div><div class="stat-label">SPIELE</div></div>
+            <div class="stat-cell"><div class="stat-val">{$currentUser.stats.games_won}</div><div class="stat-label">SIEGE</div></div>
+            <div class="stat-cell"><div class="stat-val">{($currentUser.stats.total_distance_m / 1000).toFixed(1)}</div><div class="stat-label">KM</div></div>
+            <div class="stat-cell"><div class="stat-val">{Math.round($currentUser.stats.total_play_time_s / 60)}</div><div class="stat-label">MINUTEN</div></div>
+            <div class="stat-cell"><div class="stat-val">{$currentUser.stats.total_captures}</div><div class="stat-label">FAENGE</div></div>
+            <div class="stat-cell"><div class="stat-val">{$currentUser.stats.total_photos}</div><div class="stat-label">FOTOS</div></div>
+          </div>
+        </div>
+        <button class="btn-secondary btn-full" onclick={() => screen.set('home')}>ZURUECK</button>
+        <button class="account-chip" onclick={logoutAccount}>Abmelden</button>
+      {:else}
+        <div class="card"><p class="text-muted">Nicht angemeldet.</p></div>
+        <button class="btn-secondary btn-full" onclick={() => screen.set('home')}>ZURUECK</button>
+      {/if}
     </div>
   </div>
 
@@ -3145,6 +3277,50 @@
   .zone-toggle-on .zone-toggle-knob {
     transform: translateX(22px);
     background: var(--hunter);
+  }
+
+  /* ── Account chip + profile stats ── */
+  .account-chip {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 1px;
+    cursor: pointer;
+    padding: 6px;
+  }
+  .account-chip strong {
+    color: var(--cyan);
+    font-weight: 700;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .stat-cell {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 8px;
+  }
+  .stat-val {
+    font-family: var(--font-mono);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-label {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-top: 2px;
   }
 
   /* ── Briefing Overlay ── */

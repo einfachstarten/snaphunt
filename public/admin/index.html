@@ -1007,6 +1007,16 @@
           </div>
           <div id="pw-change-msg" style="font-size:10px;color:var(--primary);margin-top:4px;min-height:14px;"></div>
         </div>
+
+        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+          <label style="font-size:10px;letter-spacing:1px;color:var(--text-dim);text-transform:uppercase;">Spieler-PIN zuruecksetzen</label>
+          <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;">
+            <input type="text" id="reset-username" placeholder="Account-Name" style="background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:6px 8px;color:var(--text);font-size:12px;font-family:var(--mono);" />
+            <input type="text" id="reset-new-pin" placeholder="Neuer 6-stelliger PIN" maxlength="6" inputmode="numeric" style="background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:6px 8px;color:var(--text);font-size:12px;font-family:var(--mono);" />
+            <button onclick="resetUserPin()" style="background:var(--primary);color:#fff;border:none;border-radius:4px;padding:6px 12px;font-size:11px;cursor:pointer;align-self:flex-end;">PIN setzen</button>
+          </div>
+          <div id="reset-pin-msg" style="font-size:10px;color:var(--primary);margin-top:4px;min-height:14px;"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -2185,6 +2195,35 @@ async function changeAdminPassword() {
       msg.style.color = 'var(--primary)';
       document.getElementById('setting-current-pw').value = '';
       document.getElementById('setting-new-pw').value = '';
+    } else {
+      const err = await res.json();
+      msg.textContent = err.message || 'Fehler';
+      msg.style.color = 'var(--offline)';
+    }
+    setTimeout(() => msg.textContent = '', 4000);
+  } catch { msg.textContent = 'Verbindungsfehler'; msg.style.color = 'var(--offline)'; }
+}
+
+async function resetUserPin() {
+  const username = document.getElementById('reset-username').value.trim();
+  const newPin = document.getElementById('reset-new-pin').value.trim();
+  const msg = document.getElementById('reset-pin-msg');
+  if (!username || !/^\d{6}$/.test(newPin)) {
+    msg.textContent = 'Name + 6-stelliger PIN noetig'; msg.style.color = 'var(--offline)'; return;
+  }
+  try {
+    const res = await fetch('/api/admin/users/reset-pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ username, new_pin: newPin }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      msg.textContent = `PIN fuer ${data.username} gesetzt`;
+      msg.style.color = 'var(--primary)';
+      document.getElementById('reset-username').value = '';
+      document.getElementById('reset-new-pin').value = '';
     } else {
       const err = await res.json();
       msg.textContent = err.message || 'Fehler';

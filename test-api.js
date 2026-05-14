@@ -107,6 +107,44 @@ async function run() {
     check('Health endpoint returns ok', r.json?.status === 'ok');
   }
 
+  // ── Account (username + PIN) ──
+  console.log(`\n${SECTION} Account`);
+  {
+    const uname = 'testacc_' + Date.now();
+    const r = await request('POST', '/api/account/register', { username: uname, pin: '123456' });
+    check('Register returns 200', r.status === 200);
+    check('Register returns user', !!r.json?.user?.id);
+    check('Register username matches', r.json?.user?.username === uname);
+    check('Register stats start at zero', r.json?.user?.stats?.games_played === 0);
+    check('Register sets account cookie', !!extractCookie(r.setCookies, 'snaphunt_account'));
+
+    const dup = await request('POST', '/api/account/register', { username: uname, pin: '999999' });
+    check('Duplicate username returns 409', dup.status === 409);
+
+    const shortPin = await request('POST', '/api/account/register', { username: 'xx_' + Date.now(), pin: '12' });
+    check('Register short PIN returns 400', shortPin.status === 400);
+
+    const badPin = await request('POST', '/api/account/login', { username: uname, pin: '000000' });
+    check('Login wrong PIN returns 401', badPin.status === 401);
+
+    const login = await request('POST', '/api/account/login', { username: uname, pin: '123456' });
+    check('Login correct PIN returns 200', login.status === 200);
+    const accountCookie = extractCookie(login.setCookies, 'snaphunt_account');
+    check('Login sets account cookie', !!accountCookie);
+
+    const me = await request('GET', '/api/account/me', null, accountCookie);
+    check('account/me returns user when logged in', me.json?.user?.username === uname);
+
+    const meAnon = await request('GET', '/api/account/me');
+    check('account/me returns null when anonymous', meAnon.json?.user === null);
+
+    const logout = await request('POST', '/api/account/logout', {}, accountCookie);
+    check('Logout returns 200', logout.status === 200);
+
+    const meAfter = await request('GET', '/api/account/me', null, accountCookie);
+    check('account/me null after logout', meAfter.json?.user === null);
+  }
+
   // ── Game Creation ──
   console.log(`\n${SECTION} Game Creation`);
   let masterCookie = '', gameId = '', joinCode = '';

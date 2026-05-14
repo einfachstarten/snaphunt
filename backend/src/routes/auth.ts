@@ -3,6 +3,7 @@ import { query, queryOne } from '../db/pool.js';
 import { config } from '../config.js';
 import { badRequest, notFound, conflict, forbidden } from '../utils/errors.js';
 import { requireAuth } from '../middleware/requireAuth.js';
+import { getUserFromRequest } from '../middleware/requireUser.js';
 import type { DbGame, DbPlayer, JoinGameBody } from '../types/index.js';
 import crypto from 'node:crypto';
 
@@ -31,13 +32,14 @@ export async function authRoutes(app: FastifyInstance) {
     const maxForRole = role === 'hunter' ? game.max_hunters : game.max_hunted;
     if (currentCount >= maxForRole) throw conflict(`Max ${role} players reached`);
 
-    // Create player
+    // Create player — link to a logged-in account if there is one (NULL for guests).
     const sessionToken = crypto.randomBytes(32).toString('hex');
+    const accountUser = await getUserFromRequest(request);
     const players = await query<DbPlayer>(
-      `INSERT INTO players (game_id, display_name, role, session_token, pings_remaining)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO players (game_id, display_name, role, session_token, pings_remaining, user_id)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *`,
-      [game.id, display_name, role, sessionToken, game.ping_count],
+      [game.id, display_name, role, sessionToken, game.ping_count, accountUser?.id ?? null],
     );
     const player = players[0];
 

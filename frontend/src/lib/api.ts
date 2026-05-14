@@ -23,6 +23,16 @@ export const api = {
   me: () => request<any>('GET', '/api/auth/me'),
   leave: () => request<any>('POST', '/api/auth/leave'),
 
+  // Account (username + PIN, no email)
+  account: {
+    register: (username: string, pin: string) =>
+      request<any>('POST', '/api/account/register', { username, pin }),
+    login: (username: string, pin: string) =>
+      request<any>('POST', '/api/account/login', { username, pin }),
+    me: () => request<any>('GET', '/api/account/me'),
+    logout: () => request<any>('POST', '/api/account/logout'),
+  },
+
   // Games
   createGame: (data: any) => request<any>('POST', '/api/games', data),
   getGame: (id: string) => request<any>('GET', `/api/games/${id}`),

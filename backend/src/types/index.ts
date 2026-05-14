@@ -31,6 +31,7 @@ export interface DbPlayer {
   display_name: string;
   role: 'hunter' | 'hunted';
   is_master: boolean;
+  user_id: string | null;
   session_token: string;
   status: 'active' | 'disconnected' | 'left' | 'eliminated';
   is_online: boolean;
@@ -45,6 +46,32 @@ export interface DbPlayer {
   last_seen_at: Date | null;
   created_at: Date;
   updated_at: Date;
+}
+
+export interface DbUser {
+  id: string;
+  username: string;
+  display_name: string;
+  pin_hash: string | null;
+  session_token: string | null;
+  games_played: number;
+  games_won: number;
+  total_distance_m: number;
+  total_captures: number;
+  total_photos: number;
+  total_play_time_s: number;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface RegisterBody {
+  username: string;
+  pin: string;
+}
+
+export interface LoginBody {
+  username: string;
+  pin: string;
 }
 
 export interface CreateGameBody {

@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { query, queryOne } from '../db/pool.js';
 import { config } from '../config.js';
 import { endGame } from '../services/gameTimer.js';
+import { hashPin } from '../utils/pin.js';
 
 const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || config.sessionSecret;
 const ADMIN_COOKIE = 'snaphunt_admin';
@@ -440,6 +441,31 @@ export async function adminRoutes(app: FastifyInstance) {
         default:
           return { error: 'UNKNOWN_ACTION', message: `Unknown action: ${action}` };
       }
+    },
+  );
+
+  // Reset a player account's PIN — the recovery path (no email).
+  app.post<{ Body: { username: string; new_pin: string } }>(
+    '/users/reset-pin',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const { username, new_pin } = request.body;
+      if (!username || !/^\d{6}$/.test(new_pin || '')) {
+        return reply.status(400).send({ error: 'BAD_REQUEST', message: 'Username und 6-stelliger PIN noetig' });
+      }
+      const user = await queryOne<{ id: string; username: string }>(
+        'SELECT id, username FROM users WHERE lower(username) = lower($1)',
+        [username.trim()],
+      );
+      if (!user) {
+        return reply.status(404).send({ error: 'NOT_FOUND', message: 'Account nicht gefunden' });
+      }
+      // Set the new PIN and invalidate the old session so a re-login is required.
+      await query(
+        'UPDATE users SET pin_hash = $1, session_token = NULL WHERE id = $2',
+        [hashPin(new_pin), user.id],
+      );
+      return { ok: true, username: user.username };
     },
   );
 

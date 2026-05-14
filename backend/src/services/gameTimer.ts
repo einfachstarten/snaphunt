@@ -320,14 +320,15 @@ export async function endGame(gameId: string, winnerRole: 'hunter' | 'hunted') {
 
     const won = (p.role === winnerRole);
 
-    await query(
+    const inserted = await query<{ id: string }>(
       `INSERT INTO player_stats
         (game_id, player_id, user_id, display_name, role, result, won,
          distance_m, steps, kcal, avg_speed_kmh, duration_s,
          hp_remaining, photo_count, photo_misses, pings_used, captures_made)
        VALUES ($1,$2, (SELECT user_id FROM players WHERE id = $2), $3,$4,$5,$6,
                $7,$8,$9,$10,$11, $12,$13,$14,$15,$16)
-       ON CONFLICT (game_id, player_id) DO NOTHING`,
+       ON CONFLICT (game_id, player_id) DO NOTHING
+       RETURNING id`,
       [
         gameId, p.id, p.display_name, p.role, result, won,
         dist, steps, kcal, avgSpeed, dur,
@@ -335,6 +336,22 @@ export async function endGame(gameId: string, winnerRole: 'hunter' | 'hunted') {
         pingMap[p.id] ?? 0, captureMap[p.id] ?? 0,
       ],
     );
+
+    // Bump the linked account's lifetime aggregates. RETURNING-guarded so a
+    // double endGame() can't double-count; WHERE id = (NULL) is a no-op for guests.
+    if (inserted.length > 0) {
+      await query(
+        `UPDATE users SET
+           games_played      = games_played + 1,
+           games_won         = games_won + $2,
+           total_distance_m  = total_distance_m + $3,
+           total_captures    = total_captures + $4,
+           total_photos      = total_photos + $5,
+           total_play_time_s = total_play_time_s + $6
+         WHERE id = (SELECT user_id FROM players WHERE id = $1)`,
+        [p.id, won ? 1 : 0, dist, captureMap[p.id] ?? 0, photoCountMap[p.id] ?? 0, dur],
+      );
+    }
   }
 
   await query(
