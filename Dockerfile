@@ -16,9 +16,12 @@ RUN npm run build
 FROM node:22-alpine
 WORKDIR /app
 COPY --from=backend /app/dist ./dist
+COPY backend/src/db/migrations ./dist/db/migrations
 COPY --from=backend /app/node_modules ./node_modules
 COPY backend/package.json ./
 COPY --from=frontend /frontend/build ./public
+COPY public/ ./public-static/
+RUN cp -r ./public-static/* ./public/ && rm -rf ./public-static
 RUN mkdir -p /app/uploads
 EXPOSE 3000
 CMD ["node", "dist/server.js"]

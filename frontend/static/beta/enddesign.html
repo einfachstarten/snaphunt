@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
+<title>SnapHunt — Game Over</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --bg-elevated: #12121a;
+    --bg-card: rgba(18, 18, 26, 0.85);
+    --bg-glass: rgba(12, 12, 18, 0.75);
+    --accent: #ff2d55;
+    --hunter: #ff2d55;
+    --hunter-glow: rgba(255, 45, 85, 0.5);
+    --hunted: #00e599;
+    --hunted-glow: rgba(0, 229, 153, 0.5);
+    --cyan: #00d4ff;
+    --cyan-glow: rgba(0, 212, 255, 0.4);
+    --amber: #ffb800;
+    --text: #e8e8ed;
+    --text-secondary: rgba(232, 232, 237, 0.8);
+    --text-muted: rgba(232, 232, 237, 0.55);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-glow: rgba(255, 255, 255, 0.15);
+    --radius: 10px;
+    --radius-lg: 16px;
+    --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', 'SF Mono', monospace;
+  }
+
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: var(--font-ui);
+    background: var(--bg);
+    color: var(--text);
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ═══ MAP SECTION ═══ */
+  .map-section {
+    position: relative;
+    height: 70vh;
+    min-height: 400px;
+  }
+
+  #map {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Tactical grid overlay like the game */
+  .map-grid-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 400;
+    background:
+      linear-gradient(rgba(0, 212, 255, 0.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 212, 255, 0.02) 1px, transparent 1px);
+    background-size: 60px 60px;
+  }
+
+  /* Bottom gradient fade into stats */
+  .map-fade {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 120px;
+    background: linear-gradient(to bottom, transparent, var(--bg));
+    pointer-events: none;
+    z-index: 401;
+  }
+
+  /* Result banner overlay on map */
+  .result-banner {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 500;
+    padding: 20px;
+    text-align: center;
+    background: linear-gradient(to bottom, rgba(10,10,15,0.85) 0%, transparent 100%);
+    pointer-events: none;
+  }
+
+  .result-label {
+    font-size: 10px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+
+  .result-title {
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: -1px;
+  }
+  .result-title.hunted { color: var(--hunted); }
+  .result-title.hunter { color: var(--hunter); }
+
+  .result-sub {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  /* ═══ LEAFLET OVERRIDES (match game dark style) ═══ */
+  .leaflet-tile {
+    filter: brightness(0.7) saturate(0.3) contrast(1.1);
+  }
+  .leaflet-container {
+    background: var(--bg) !important;
+  }
+  .leaflet-control-attribution {
+    display: none !important;
+  }
+
+  /* Zone border animations from game */
+  .zone-border {
+    animation: borderPulse 3s ease-in-out infinite;
+  }
+  .zone-glow {
+    animation: borderPulse 3s ease-in-out infinite;
+    filter: blur(4px);
+  }
+
+  @keyframes borderPulse {
+    0%, 100% { opacity: 0.4; }
+    50% { opacity: 0.9; }
+  }
+
+  /* Tactical markers */
+  .marker-start, .marker-end {
+    background: transparent !important;
+    border: none !important;
+  }
+
+  .tac-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.9);
+    box-shadow: 0 0 12px var(--glow), 0 0 4px var(--glow);
+    position: relative;
+  }
+  .tac-dot::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+    border: 1.5px solid var(--color);
+    opacity: 0.4;
+    animation: markerPulse 2s ease-in-out infinite;
+  }
+  @keyframes markerPulse {
+    0%, 100% { transform: scale(1); opacity: 0.4; }
+    50% { transform: scale(1.5); opacity: 0.15; }
+  }
+
+  /* ═══ STATS SECTION ═══ */
+  .stats-section {
+    position: relative;
+    z-index: 10;
+    padding: 0 20px 60px;
+    max-width: 640px;
+    margin: -40px auto 0;
+  }
+
+  .section-label {
+    font-size: 10px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 16px;
+    padding-left: 4px;
+  }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 32px;
+  }
+
+  .stat-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    text-align: center;
+    backdrop-filter: blur(12px);
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 0.5s ease, transform 0.5s ease;
+  }
+  .stat-card.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .stat-icon { font-size: 20px; margin-bottom: 4px; }
+  .stat-value {
+    font-family: var(--font-mono);
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .stat-unit {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-muted);
+    margin-left: 2px;
+  }
+  .stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  /* ═══ PLAYER CARDS ═══ */
+  .players-grid {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 32px;
+  }
+
+  .player-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    backdrop-filter: blur(12px);
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 0.5s ease, transform 0.5s ease;
+  }
+  .player-card.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .player-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .player-avatar.hunter {
+    background: rgba(255,45,85,0.12);
+    border: 2px solid var(--hunter);
+    color: var(--hunter);
+  }
+  .player-avatar.hunted {
+    background: rgba(0,229,153,0.12);
+    border: 2px solid var(--hunted);
+    color: var(--hunted);
+  }
+  .player-info { flex: 1; }
+  .player-name { font-size: 15px; font-weight: 600; }
+  .player-role {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-top: 1px;
+  }
+  .player-role.hunter { color: var(--hunter); }
+  .player-role.hunted { color: var(--hunted); }
+  .player-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+  .player-meta strong { color: var(--text); font-weight: 600; }
+  .player-badge { font-size: 22px; }
+
+  /* ═══ TIMELINE ═══ */
+  .timeline {
+    position: relative;
+    padding-left: 24px;
+    margin-bottom: 32px;
+  }
+  .timeline::before {
+    content: '';
+    position: absolute;
+    left: 6px;
+    top: 4px;
+    bottom: 4px;
+    width: 1.5px;
+    background: var(--border);
+  }
+  .timeline-item {
+    position: relative;
+    padding-bottom: 16px;
+    opacity: 0;
+    transform: translateX(-8px);
+    transition: opacity 0.4s ease, transform 0.4s ease;
+  }
+  .timeline-item.visible {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  .timeline-dot {
+    position: absolute;
+    left: -21px;
+    top: 3px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--cyan);
+    border: 2px solid var(--bg);
+  }
+  .timeline-time {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+  .timeline-text {
+    font-size: 13px;
+    color: var(--text-secondary);
+    margin-top: 1px;
+  }
+
+  /* ═══ FOOTER ═══ */
+  .footer {
+    text-align: center;
+    padding: 32px 20px;
+    border-top: 1px solid var(--border);
+  }
+  .footer-logo { font-size: 16px; font-weight: 700; letter-spacing: -0.5px; }
+  .footer-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+  /* ═══ RESPONSIVE ═══ */
+  @media (max-width: 420px) {
+    .stat-grid { grid-template-columns: repeat(2, 1fr); }
+    .stat-value { font-size: 20px; }
+    .result-title { font-size: 24px; }
+  }
+
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<!-- ═══ MAP ═══ -->
+<section class="map-section">
+  <div id="map"></div>
+  <div class="map-grid-overlay"></div>
+  <div class="map-fade"></div>
+
+  <div class="result-banner">
+    <div class="result-label">Game Over</div>
+    <div class="result-title hunted">Entkommen</div>
+    <div class="result-sub">TESTSPIEL5 &middot; 30 min &middot; 10. M&auml;rz 2026</div>
+  </div>
+</section>
+
+<!-- ═══ STATS ═══ -->
+<section class="stats-section">
+
+  <div class="section-label">Fitness</div>
+  <div class="stat-grid">
+    <div class="stat-card" data-animate>
+      <div class="stat-icon">&#128694;</div>
+      <div class="stat-value"><span class="counter" data-target="1447">0</span><span class="stat-unit">m</span></div>
+      <div class="stat-label">Distanz</div>
+    </div>
+    <div class="stat-card" data-animate>
+      <div class="stat-icon">&#128095;</div>
+      <div class="stat-value"><span class="counter" data-target="1929">0</span></div>
+      <div class="stat-label">Schritte</div>
+    </div>
+    <div class="stat-card" data-animate>
+      <div class="stat-icon">&#9889;</div>
+      <div class="stat-value"><span class="counter" data-target="2.9" data-decimals="1">0</span><span class="stat-unit">km/h</span></div>
+      <div class="stat-label">&#216; Tempo</div>
+    </div>
+    <div class="stat-card" data-animate>
+      <div class="stat-icon">&#128293;</div>
+      <div class="stat-value"><span class="counter" data-target="87">0</span><span class="stat-unit">kcal</span></div>
+      <div class="stat-label">Verbrannt</div>
+    </div>
+    <div class="stat-card" data-animate>
+      <div class="stat-icon">&#9200;</div>
+      <div class="stat-value"><span class="counter" data-target="30">0</span><span class="stat-unit">min</span></div>
+      <div class="stat-label">Spielzeit</div>
+    </div>
+    <div class="stat-card" data-animate>
+      <div class="stat-icon">&#128247;</div>
+      <div class="stat-value"><span class="counter" data-target="27">0</span></div>
+      <div class="stat-label">Fotos</div>
+    </div>
+  </div>
+
+  <div class="section-label">Spieler</div>
+  <div class="players-grid">
+    <div class="player-card" data-animate>
+      <div class="player-avatar hunter">J</div>
+      <div class="player-info">
+        <div class="player-name">67master</div>
+        <div class="player-role hunter">Hunter</div>
+        <div class="player-meta"><strong>1.447m</strong> gelaufen &middot; <strong>100</strong> HP</div>
+      </div>
+    </div>
+    <div class="player-card" data-animate>
+      <div class="player-avatar hunted">G</div>
+      <div class="player-info">
+        <div class="player-name">gejagter</div>
+        <div class="player-role hunted">Hunted</div>
+        <div class="player-meta"><strong>Entkommen</strong> &middot; <strong>100</strong> HP</div>
+      </div>
+      <div class="player-badge">&#127942;</div>
+    </div>
+  </div>
+
+  <div class="section-label">Verlauf</div>
+  <div class="timeline" id="timeline">
+    <div class="timeline-item" data-animate>
+      <div class="timeline-dot"></div>
+      <div class="timeline-time">18:15</div>
+      <div class="timeline-text"><strong>gejagter</strong> tritt bei</div>
+    </div>
+    <div class="timeline-item" data-animate>
+      <div class="timeline-dot" style="background: var(--hunter)"></div>
+      <div class="timeline-time">18:16</div>
+      <div class="timeline-text">Spiel gestartet</div>
+    </div>
+    <div class="timeline-item" data-animate>
+      <div class="timeline-dot" style="background: var(--amber)"></div>
+      <div class="timeline-time">18:19</div>
+      <div class="timeline-text">Erstes Foto (Runde 3)</div>
+    </div>
+    <div class="timeline-item" data-animate>
+      <div class="timeline-dot" style="background: var(--amber)"></div>
+      <div class="timeline-time">18:19 &ndash; 18:46</div>
+      <div class="timeline-text">27 Fotos in 34 Runden</div>
+    </div>
+    <div class="timeline-item" data-animate>
+      <div class="timeline-dot" style="background: var(--hunted)"></div>
+      <div class="timeline-time">18:46</div>
+      <div class="timeline-text">Zeit abgelaufen &mdash; <strong style="color:var(--hunted)">Hunted gewinnt</strong></div>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="footer-logo">SnapHunt</div>
+  <div class="footer-sub">GPS-basiertes Jagdspiel</div>
+</footer>
+
+<script>
+(function() {
+  'use strict';
+
+  // ── Play Area (from DB) ──
+  const PLAY_AREA = {
+    type: 'Polygon',
+    coordinates: [[[15.580887794,48.43629065],[15.582625866,48.438283671],[15.577111244,48.43970721],[15.576295853,48.437799659],[15.580887794,48.43629065]]]
+  };
+
+  // ── GPS Track (67master) ──
+  const TRACK = [
+    [48.4372887906005, 15.581406747672434],
+    [48.43718423830492, 15.58132933152322],
+    [48.437360130498426, 15.581459073598463],
+    [48.43743850788989, 15.581547881359025],
+    [48.43720479385569, 15.581206433994433],
+    [48.43687685699612, 15.581052687317603],
+    [48.43711666425845, 15.581267919546784],
+    [48.43734612802757, 15.581468946521769],
+    [48.437240453831556, 15.581328210245598],
+    [48.43716850542158, 15.581307981666788],
+    [48.437226039006994, 15.581401400505127],
+    [48.43701654423559, 15.58117657287131],
+    [48.43728279246146, 15.581345411776569],
+    [48.43738183232448, 15.581451815926965],
+    [48.43716570193944, 15.581370652004656],
+    [48.437166996373286, 15.581371180470565],
+    [48.43711281405097, 15.58125122758584],
+    [48.43724801590235, 15.581422981586867],
+    [48.43730944137314, 15.581324802934185],
+    [48.437351435320785, 15.581554281471632],
+    [48.43730202666459, 15.581397844737182],
+    [48.437372097538415, 15.581451048374877],
+    [48.43688958474605, 15.581199585941048],
+    [48.43728833258577, 15.581337027275858],
+    [48.437203325181954, 15.581349251032783],
+    [48.437319901493176, 15.581405633134176],
+    [48.437262709007776, 15.58133980404145],
+    [48.43723463834285, 15.581403333958264],
+    [48.437039751209554, 15.581137638352686],
+    [48.43729630033123, 15.581509499332695],
+    [48.43728428343665, 15.581294135969992],
+    [48.43733708785342, 15.581409408107136],
+    [48.4374362645509, 15.58158874533814],
+    [48.43704223520056, 15.581210237109438],
+    [48.437148836008404, 15.58118596152031],
+    [48.43748182657895, 15.581451387460602],
+    [48.437200063323836, 15.58128996629614],
+    [48.43718030278696, 15.581408288843623],
+    [48.43687947809566, 15.581070333000486],
+    [48.43690917908488, 15.581087180959312],
+    [48.43734728117721, 15.581552386253172],
+    [48.437126743988536, 15.581252979348681],
+    [48.43716985067042, 15.581336478665145],
+    [48.43722289068992, 15.581541218205489],
+    [48.437314493215936, 15.581387758439112],
+    [48.43724083067369, 15.581312390543335],
+    [48.437290431773256, 15.581367965172573],
+    [48.437391673793684, 15.581429626761352],
+    [48.437265388677154, 15.58151981450811],
+    [48.437171768175546, 15.581257361921736],
+    [48.437199999432345, 15.581364313967041],
+    [48.43695304558841, 15.581143574945548],
+    [48.43736539793768, 15.581353153322867],
+    [48.43735323067342, 15.58141863417466],
+    [48.43719368081084, 15.581368592141377],
+    [48.437102552519356, 15.581268951118243],
+    [48.43720896920444, 15.581279151746848],
+    [48.43749400607567, 15.581435503890239],
+    [48.437725536125605, 15.581584357173337],
+    [48.43751203718873, 15.581485561663024],
+    [48.437276905128954, 15.581260532923253],
+    [48.4373239585657, 15.581227575472735],
+    [48.437435730217054, 15.581306553721406],
+    [48.4373167669687, 15.581252953572623],
+    [48.4375442619917, 15.581454120800021],
+    [48.43735335472347, 15.581468149215562],
+    [48.43751268324746, 15.581463716139096]
+  ];
+
+  // ── Init Map ──
+  const areaLatLngs = PLAY_AREA.coordinates[0].map(c => [c[1], c[0]]);
+
+  const map = L.map('map', {
+    zoomControl: false,
+    attributionControl: false,
+  });
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+  }).addTo(map);
+
+  // ── Play Area (same as game: mask + glow + dashed border) ──
+  const worldBounds = [[-90, -180], [-90, 180], [90, 180], [90, -180], [-90, -180]];
+
+  // Dark mask outside play area
+  L.polygon([worldBounds, areaLatLngs], {
+    color: 'transparent',
+    weight: 0,
+    fillColor: '#000000',
+    fillOpacity: 0.45,
+    interactive: false,
+  }).addTo(map);
+
+  // Outer glow
+  L.polygon(areaLatLngs, {
+    color: '#ff2d55',
+    weight: 10,
+    fillColor: 'transparent',
+    fillOpacity: 0,
+    opacity: 0.12,
+    className: 'zone-glow',
+  }).addTo(map);
+
+  // Dashed border
+  const areaBorder = L.polygon(areaLatLngs, {
+    color: '#ff2d55',
+    weight: 2.5,
+    fillColor: 'transparent',
+    fillOpacity: 0,
+    dashArray: '8, 6',
+    className: 'zone-border',
+  }).addTo(map);
+
+  // ── GPS Track Line ──
+  L.polyline(TRACK, {
+    color: '#ff2d55',
+    weight: 3,
+    opacity: 0.7,
+    lineCap: 'round',
+    lineJoin: 'round',
+  }).addTo(map);
+
+  // Glow line underneath
+  L.polyline(TRACK, {
+    color: '#ff2d55',
+    weight: 10,
+    opacity: 0.15,
+    lineCap: 'round',
+    lineJoin: 'round',
+  }).addTo(map);
+
+  // ── Start Marker ──
+  const startIcon = L.divIcon({
+    className: 'marker-start',
+    html: '<div class="tac-dot" style="--color:#4caf50;--glow:rgba(76,175,80,0.5);background:#4caf50;"></div>',
+    iconSize: [12, 12],
+    iconAnchor: [6, 6],
+  });
+  L.marker(TRACK[0], { icon: startIcon }).addTo(map)
+    .bindTooltip('START', { permanent: true, direction: 'top', offset: [0, -10],
+      className: 'tooltip-tac' });
+
+  // ── End Marker ──
+  const endIcon = L.divIcon({
+    className: 'marker-end',
+    html: '<div class="tac-dot" style="--color:#f44336;--glow:rgba(244,67,54,0.5);background:#f44336;"></div>',
+    iconSize: [12, 12],
+    iconAnchor: [6, 6],
+  });
+  L.marker(TRACK[TRACK.length - 1], { icon: endIcon }).addTo(map)
+    .bindTooltip('ENDE', { permanent: true, direction: 'top', offset: [0, -10],
+      className: 'tooltip-tac' });
+
+  // Fit map to play area
+  map.fitBounds(areaBorder.getBounds(), { padding: [30, 30] });
+
+  // ── Tooltip styling ──
+  const tooltipStyle = document.createElement('style');
+  tooltipStyle.textContent = `
+    .tooltip-tac {
+      background: rgba(10,10,15,0.8) !important;
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(0,212,255,0.2) !important;
+      border-radius: 4px !important;
+      color: var(--text) !important;
+      font-family: var(--font-mono) !important;
+      font-size: 9px !important;
+      font-weight: 700 !important;
+      letter-spacing: 2px !important;
+      padding: 3px 8px !important;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4) !important;
+    }
+    .tooltip-tac::before {
+      border-top-color: rgba(10,10,15,0.8) !important;
+    }
+  `;
+  document.head.appendChild(tooltipStyle);
+
+  // ── Animated Counters on Scroll ──
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add('visible');
+
+      const counter = entry.target.querySelector('.counter');
+      if (counter && !counter.dataset.animated) {
+        counter.dataset.animated = '1';
+        const target = parseFloat(counter.dataset.target);
+        const decimals = parseInt(counter.dataset.decimals || '0');
+        const duration = 1200;
+        const start = performance.now();
+        function tick(now) {
+          const progress = Math.min((now - start) / duration, 1);
+          const eased = 1 - Math.pow(1 - progress, 3);
+          const value = target * eased;
+          counter.textContent = decimals > 0 ? value.toFixed(decimals) : Math.round(value).toLocaleString('de-DE');
+          if (progress < 1) requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      }
+      observer.unobserve(entry.target);
+    });
+  }, { threshold: 0.2 });
+
+  document.querySelectorAll('[data-animate]').forEach(el => observer.observe(el));
+
+})();
+</script>
+
+</body>
+</html>

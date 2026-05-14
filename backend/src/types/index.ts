@@ -7,6 +7,9 @@ export interface DbGame {
   play_area_type: 'circle' | 'polygon' | null;
   area_center: string | null;
   area_radius_m: number | null;
+  zone_shrink_enabled: boolean;
+  zone_shrink_center: string | null;
+  current_zone: string | null;
   round_duration_s: number;
   photo_interval_s: number;
   photo_window_s: number;
@@ -29,6 +32,9 @@ export interface DbPlayer {
   role: 'hunter' | 'hunted';
   is_master: boolean;
   session_token: string;
+  status: 'active' | 'disconnected' | 'left' | 'eliminated';
+  is_online: boolean;
+  left_at: Date | null;
   hp: number;
   is_captured: boolean;
   is_ready: boolean;
@@ -50,6 +56,7 @@ export interface CreateGameBody {
   max_hunted?: number;
   zone_damage_per_s?: number;
   ping_count?: number;
+  zone_shrink_enabled?: boolean;
 }
 
 export interface UpdateGameAreaBody {

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0a0a0f"/>
+  <!-- Crosshair outer ring -->
+  <circle cx="256" cy="256" r="140" fill="none" stroke="#ff2d55" stroke-width="18" opacity="0.3"/>
+  <!-- Crosshair inner ring -->
+  <circle cx="256" cy="256" r="80" fill="none" stroke="#ff2d55" stroke-width="14" opacity="0.6"/>
+  <!-- Center dot -->
+  <circle cx="256" cy="256" r="24" fill="#ff2d55"/>
+  <!-- Crosshair lines -->
+  <line x1="256" y1="80" x2="256" y2="176" stroke="#ff2d55" stroke-width="14" stroke-linecap="round"/>
+  <line x1="256" y1="336" x2="256" y2="432" stroke="#ff2d55" stroke-width="14" stroke-linecap="round"/>
+  <line x1="80" y1="256" x2="176" y2="256" stroke="#ff2d55" stroke-width="14" stroke-linecap="round"/>
+  <line x1="336" y1="256" x2="432" y2="256" stroke="#ff2d55" stroke-width="14" stroke-linecap="round"/>
+  <!-- Camera flash accent -->
+  <circle cx="256" cy="256" r="24" fill="none" stroke="#00e599" stroke-width="6" opacity="0.8"/>
+</svg>

@@ -20,11 +20,12 @@ export async function requireAuth(request: FastifyRequest, _reply: FastifyReply)
   const token = request.cookies[config.sessionCookieName];
   if (!token) throw unauthorized();
 
-  const player = await queryOne<{ id: string; game_id: string; role: string; is_master: boolean }>(
-    'SELECT id, game_id, role, is_master FROM players WHERE session_token = $1',
+  const player = await queryOne<{ id: string; game_id: string; role: string; is_master: boolean; status: string }>(
+    'SELECT id, game_id, role, is_master, status FROM players WHERE session_token = $1',
     [token],
   );
   if (!player) throw unauthorized();
+  if (player.status === 'left') throw unauthorized();
 
   request.session = {
     player_id: player.id,

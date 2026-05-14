@@ -3,6 +3,7 @@ import { query, queryOne } from '../db/pool.js';
 import { badRequest, notFound, forbidden } from '../utils/errors.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { getIO } from '../plugins/socket.js';
+import { clearPhotoIntent } from '../services/gameTimer.js';
 import { config } from '../config.js';
 import sharp from 'sharp';
 import path from 'node:path';
@@ -40,7 +41,7 @@ export async function photoRoutes(app: FastifyInstance) {
     }
 
     const buffer = await data.toBuffer();
-    if (buffer.length > 5 * 1024 * 1024) throw badRequest('File too large (max 5MB)');
+    if (buffer.length > 15 * 1024 * 1024) throw badRequest('Datei zu groß (max 15MB)');
 
     // Process with Sharp: resize, strip EXIF, compress
     const fileId = crypto.randomUUID();
@@ -98,6 +99,9 @@ export async function photoRoutes(app: FastifyInstance) {
        VALUES ($1, $2, $3, $4)`,
       [request.session.game_id, request.session.player_id, 'photo_uploaded', JSON.stringify({ round_number: round.round_number })],
     );
+
+    // Clear photo intent (upload complete)
+    clearPhotoIntent(request.session.game_id, request.session.player_id);
 
     // Push photo to ALL hunters via Socket.io
     const io = getIO();

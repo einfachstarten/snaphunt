@@ -1,0 +1,2171 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SnapHunt Mission Control</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/favicon-admin.svg">
+  <link rel="apple-touch-icon" href="/admin/apple-touch-icon-admin.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #060610;
+      --surface: #0c0c18;
+      --surface2: #111122;
+      --surface3: #161630;
+      --border: #1e1e3a;
+      --border-bright: #2a2a50;
+      --text: #c8c8e0;
+      --text-bright: #e8e8ff;
+      --text-dim: #5a5a80;
+      --hunter: #ff6b4a;
+      --hunter-dim: rgba(255,107,74,0.12);
+      --hunted: #4ac8ff;
+      --hunted-dim: rgba(74,200,255,0.12);
+      --online: #3dff7a;
+      --offline: #ff3a5a;
+      --accent: #8b6fff;
+      --accent-dim: rgba(139,111,255,0.15);
+      --accent-bright: #a78bfa;
+      --warning: #ffb84a;
+      --warning-dim: rgba(255,184,74,0.12);
+      --panel-radius: 6px;
+      --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+      --font-display: 'Share Tech Mono', 'JetBrains Mono', monospace;
+    }
+
+    body {
+      font-family: var(--font-mono);
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 2px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+    /* ═══════════════════ LOGIN ═══════════════════ */
+    #login {
+      display: flex; align-items: center; justify-content: center;
+      height: 100vh; flex-direction: column; gap: 20px;
+      background:
+        radial-gradient(ellipse at 30% 50%, rgba(139,111,255,0.04) 0%, transparent 60%),
+        radial-gradient(ellipse at 70% 50%, rgba(74,200,255,0.03) 0%, transparent 60%),
+        var(--bg);
+    }
+    #login .logo {
+      font-family: var(--font-display);
+      font-size: 13px;
+      letter-spacing: 6px;
+      text-transform: uppercase;
+      color: var(--accent);
+      opacity: 0.7;
+    }
+    #login .title {
+      font-family: var(--font-display);
+      font-size: 28px;
+      color: var(--text-bright);
+      letter-spacing: 3px;
+    }
+    #login input {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text-bright);
+      padding: 12px 18px;
+      border-radius: var(--panel-radius);
+      font-family: var(--font-mono);
+      font-size: 14px;
+      width: 280px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    #login input:focus { border-color: var(--accent); }
+    #login button {
+      background: var(--accent);
+      color: #000;
+      border: none;
+      padding: 11px 32px;
+      border-radius: var(--panel-radius);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    #login button:hover { background: var(--accent-bright); transform: translateY(-1px); }
+    #login .error { color: var(--offline); font-size: 12px; min-height: 16px; }
+
+    /* ═══════════════════ APP LAYOUT ═══════════════════ */
+    #app {
+      display: none;
+      height: 100vh;
+      grid-template-columns: 280px 1fr 320px;
+      grid-template-rows: 1fr;
+    }
+    #app.active { display: grid; }
+
+    /* ═══════════════════ PANELS ═══════════════════ */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--panel-radius);
+      overflow: hidden;
+    }
+    .panel-head {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface2);
+      min-height: 34px;
+    }
+    .panel-head .label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+    .panel-body {
+      overflow-y: auto;
+      padding: 6px;
+    }
+
+    /* ═══════════════════ LEFT COLUMN ═══════════════════ */
+    #col-left {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      gap: 1px;
+    }
+    #col-left .section-title {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      padding: 10px 12px 6px;
+    }
+
+    /* Game list */
+    #game-list-wrap {
+      flex-shrink: 0;
+      max-height: 200px;
+      overflow-y: auto;
+      border-bottom: 1px solid var(--border);
+    }
+    #game-list-head {
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    #game-list-head .label {
+      font-size: 10px; font-weight: 600; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--text-dim);
+    }
+    .refresh-btn {
+      background: none; border: 1px solid var(--border); color: var(--text-dim);
+      padding: 2px 8px; border-radius: 3px; cursor: pointer;
+      font-family: var(--font-mono); font-size: 10px;
+      transition: all 0.15s;
+    }
+    .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+    #game-list { padding: 4px 6px; }
+
+    .game-card {
+      padding: 8px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.12s;
+      margin-bottom: 2px;
+      border: 1px solid transparent;
+    }
+    .game-card:hover { background: var(--surface2); border-color: var(--border); }
+    .game-card.active { background: var(--accent-dim); border-color: var(--accent); }
+    .game-card .gc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+    .game-card .gc-name { font-size: 12px; font-weight: 600; color: var(--text-bright); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .game-card .gc-meta { font-size: 10px; color: var(--text-dim); display: flex; gap: 8px; }
+
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      line-height: 16px;
+    }
+    .badge-lobby { background: #1a1a30; color: var(--text-dim); }
+    .badge-starting { background: rgba(255,184,74,0.15); color: var(--warning); }
+    .badge-active { background: rgba(61,255,122,0.12); color: var(--online); }
+    .badge-finished { background: rgba(139,111,255,0.15); color: var(--accent-bright); }
+
+    /* History list */
+    #history-list-wrap {
+      flex-shrink: 0;
+      max-height: 220px;
+      overflow-y: auto;
+      border-bottom: 1px solid var(--border);
+    }
+    #history-list-head {
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    #history-list-head .label {
+      font-size: 10px; font-weight: 600; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--text-dim);
+    }
+    #history-list { padding: 4px 6px; }
+    .history-card {
+      padding: 6px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.12s;
+      margin-bottom: 2px;
+      border: 1px solid transparent;
+    }
+    .history-card:hover { background: var(--surface2); border-color: var(--border); }
+    .history-card.active { background: var(--accent-dim); border-color: var(--accent); }
+    .history-card .hc-top { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+    .history-card .hc-name { font-size: 11px; font-weight: 600; color: var(--text-bright); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .history-card .hc-winner {
+      font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px;
+      letter-spacing: 0.5px; text-transform: uppercase;
+    }
+    .hc-winner.hunter { background: var(--hunter-dim); color: var(--hunter); }
+    .hc-winner.hunted { background: var(--hunted-dim); color: var(--hunted); }
+    .history-card .hc-meta { font-size: 9px; color: var(--text-dim); display: flex; gap: 8px; }
+
+    /* Photo gallery */
+    .photo-gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+      gap: 4px;
+      padding: 4px;
+    }
+    .photo-thumb {
+      aspect-ratio: 1;
+      border-radius: 4px;
+      overflow: hidden;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      position: relative;
+      transition: border-color 0.15s;
+    }
+    .photo-thumb:hover { border-color: var(--accent); }
+    .photo-thumb img {
+      width: 100%; height: 100%; object-fit: cover;
+      display: block;
+    }
+    .photo-thumb .pt-round {
+      position: absolute;
+      top: 2px; left: 2px;
+      font-size: 8px; font-weight: 700;
+      background: rgba(6,6,16,0.8);
+      color: var(--text);
+      padding: 1px 3px;
+      border-radius: 2px;
+    }
+    .photo-thumb .pt-player {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      font-size: 8px; font-weight: 600;
+      background: rgba(6,6,16,0.8);
+      color: var(--hunted);
+      padding: 1px 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Photo lightbox */
+    #lightbox {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(6,6,16,0.92);
+      z-index: 10001;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+    }
+    #lightbox.active { display: flex; }
+    #lightbox img {
+      max-width: 90vw;
+      max-height: 90vh;
+      border-radius: 8px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.8);
+    }
+
+    /* Finished game summary bar */
+    .finish-summary {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 4px 14px;
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+    }
+    .finish-summary .fs-winner {
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .finish-summary .fs-winner.hunter { color: var(--hunter); }
+    .finish-summary .fs-winner.hunted { color: var(--hunted); }
+    .finish-summary .fs-detail { color: var(--text-dim); }
+
+    /* Game config */
+    #config-panel {
+      flex-shrink: 0;
+      border-bottom: 1px solid var(--border);
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.25s ease;
+    }
+    #config-panel.open { max-height: 300px; }
+    #config-toggle {
+      padding: 6px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      user-select: none;
+      transition: background 0.1s;
+    }
+    #config-toggle:hover { background: var(--surface2); }
+    #config-toggle .label {
+      font-size: 10px; font-weight: 600; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--text-dim);
+    }
+    #config-toggle .arrow {
+      font-size: 10px; color: var(--text-dim);
+      transition: transform 0.2s;
+    }
+    #config-toggle.open .arrow { transform: rotate(180deg); }
+    .config-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      padding: 6px;
+    }
+    .cfg-item {
+      padding: 5px 8px;
+      border-radius: 3px;
+      background: var(--surface2);
+    }
+    .cfg-item .cfg-label { font-size: 9px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; }
+    .cfg-item .cfg-value { font-size: 12px; color: var(--text-bright); font-weight: 500; margin-top: 1px; }
+
+    /* Player list */
+    #player-panel {
+      flex: 1;
+      overflow-y: auto;
+      border-bottom: 1px solid var(--border);
+      min-height: 0;
+    }
+    .role-header {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      padding: 8px 12px 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      z-index: 1;
+    }
+    .role-header.hunter { color: var(--hunter); }
+    .role-header.hunted { color: var(--hunted); }
+    .role-header .role-count {
+      font-size: 10px; font-weight: 400;
+      color: var(--text-dim);
+    }
+
+    .player-row {
+      display: grid;
+      grid-template-columns: 10px 1fr auto;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 3px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 0.1s;
+      position: relative;
+    }
+    .player-row:hover { background: var(--surface2); }
+    .player-row .p-dot {
+      width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+    }
+    .player-row .p-dot.on { background: var(--online); box-shadow: 0 0 6px var(--online); }
+    .player-row .p-dot.off { background: var(--offline); opacity: 0.6; }
+    .player-row .p-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .player-row .p-name-line { display: flex; align-items: center; gap: 4px; }
+    .player-row .p-name {
+      font-weight: 500; color: var(--text-bright);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .player-row .p-master { color: var(--warning); font-size: 10px; }
+    .player-row .p-status-badge {
+      font-size: 8px; font-weight: 700; letter-spacing: 0.5px;
+      padding: 1px 4px; border-radius: 2px;
+    }
+    .p-status-badge.captured { background: rgba(255,58,90,0.15); color: var(--offline); }
+    .p-status-badge.eliminated { background: rgba(255,58,90,0.25); color: #ff1a3a; }
+    .p-status-badge.disconnected { background: rgba(255,184,74,0.15); color: var(--warning); }
+
+    .player-row .p-stats {
+      display: flex; align-items: center; gap: 4px;
+      font-size: 9px; color: var(--text-dim);
+    }
+    .player-row .p-pos-age { font-size: 9px; }
+    .player-row .p-pos-age.stale { color: var(--offline); }
+    .player-row .p-photo-status { font-size: 10px; }
+
+    .player-row .p-right {
+      display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+    }
+
+    /* HP bar */
+    .hp-bar-wrap {
+      width: 50px; height: 4px;
+      background: rgba(255,255,255,0.06);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .hp-bar {
+      height: 100%;
+      border-radius: 2px;
+      transition: width 0.5s ease, background 0.5s;
+    }
+
+    /* Live stats */
+    #stats-panel {
+      flex-shrink: 0;
+      padding: 8px 10px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+    .stat-box {
+      background: var(--surface2);
+      border-radius: 4px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .stat-box .s-val { font-size: 16px; font-weight: 700; color: var(--text-bright); font-family: var(--font-display); }
+    .stat-box .s-label { font-size: 8px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; margin-top: 1px; }
+
+    /* ═══════════════════ CENTER COLUMN ═══════════════════ */
+    #col-center {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    /* Status bar */
+    #status-bar {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 6px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      min-height: 42px;
+      flex-shrink: 0;
+    }
+    #timer-display {
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 400;
+      color: var(--text-bright);
+      letter-spacing: 2px;
+      min-width: 110px;
+    }
+    #timer-display .timer-label {
+      font-size: 9px;
+      color: var(--text-dim);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    .status-divider {
+      width: 1px;
+      height: 24px;
+      background: var(--border);
+    }
+    #round-display {
+      font-size: 12px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #round-display .round-active {
+      color: var(--offline);
+      animation: pulse-text 0.8s ease-in-out infinite alternate;
+      font-weight: 700;
+    }
+    @keyframes pulse-text {
+      from { opacity: 0.6; }
+      to { opacity: 1; }
+    }
+
+    #player-counts {
+      font-size: 11px;
+      color: var(--text-dim);
+      display: flex;
+      gap: 10px;
+    }
+    #player-counts span { white-space: nowrap; }
+    #player-counts .cnt-val { color: var(--text); font-weight: 600; }
+
+    .status-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    #game-status-badge {
+      font-size: 10px; font-weight: 700; letter-spacing: 1px;
+      text-transform: uppercase;
+      padding: 3px 10px; border-radius: 3px;
+    }
+    #socket-status {
+      display: flex; align-items: center; gap: 4px;
+      font-size: 10px; color: var(--text-dim);
+    }
+    #socket-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--text-dim);
+      transition: background 0.3s;
+    }
+    #socket-dot.connected { background: var(--online); box-shadow: 0 0 6px var(--online); }
+
+    /* Map */
+    #map-wrap {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+    }
+    #map { width: 100%; height: 100%; }
+
+    /* Map controls overlay */
+    #map-controls {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .map-btn {
+      background: rgba(12,12,24,0.9);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      padding: 6px 10px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.12s;
+      backdrop-filter: blur(8px);
+    }
+    .map-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .map-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+
+    /* Game action buttons */
+    #game-actions {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      z-index: 1000;
+      display: flex;
+      gap: 6px;
+    }
+    .action-btn {
+      background: rgba(12,12,24,0.9);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      padding: 7px 14px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.12s;
+      backdrop-filter: blur(8px);
+    }
+    .action-btn:hover { border-color: var(--offline); color: var(--offline); }
+    .action-btn.danger { border-color: var(--offline); color: var(--offline); }
+    .action-btn.danger:hover { background: rgba(255,58,90,0.15); }
+
+    /* Leaflet overrides */
+    .leaflet-popup-content-wrapper {
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      border: 1px solid var(--border-bright) !important;
+      border-radius: 6px !important;
+      font-family: var(--font-mono) !important;
+      font-size: 11px !important;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5) !important;
+    }
+    .leaflet-popup-tip { background: var(--surface) !important; }
+    .leaflet-control-zoom a {
+      background: var(--surface) !important;
+      color: var(--text-dim) !important;
+      border-color: var(--border) !important;
+    }
+    .leaflet-control-zoom a:hover { color: var(--accent) !important; }
+
+    /* Player name labels on map */
+    .map-label {
+      background: rgba(6,6,16,0.85);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 600;
+      white-space: nowrap;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+
+    /* ═══════════════════ RIGHT COLUMN ═══════════════════ */
+    #col-right {
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Photo rounds */
+    #photo-rounds {
+      flex: 4;
+      display: flex;
+      flex-direction: column;
+      border-bottom: 1px solid var(--border);
+      min-height: 0;
+    }
+    #photo-rounds .panel-body { flex: 1; min-height: 0; }
+
+    .current-round {
+      margin: 4px;
+      padding: 8px 10px;
+      background: var(--surface3);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+    }
+    .current-round .cr-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .current-round .cr-title {
+      font-size: 11px; font-weight: 700; color: var(--accent-bright);
+      letter-spacing: 1px; text-transform: uppercase;
+    }
+    .current-round .cr-time { font-size: 11px; color: var(--text-dim); }
+    .current-round .cr-players {
+      display: flex; flex-wrap: wrap; gap: 4px;
+    }
+    .cr-player-chip {
+      display: flex; align-items: center; gap: 3px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 10px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+    }
+    .cr-player-chip.uploaded { border-color: var(--online); color: var(--online); }
+    .cr-player-chip.missed { border-color: var(--offline); color: var(--offline); }
+    .cr-player-chip.pending { border-color: var(--warning); color: var(--warning); }
+
+    .round-history-item {
+      padding: 4px 8px;
+      font-size: 10px;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(30,30,58,0.5);
+    }
+    .round-history-item:last-child { border-bottom: none; }
+    .round-history-item .rh-num { color: var(--text); font-weight: 600; min-width: 60px; }
+    .round-history-item .rh-stats { display: flex; gap: 8px; }
+    .rh-ok { color: var(--online); }
+    .rh-miss { color: var(--offline); }
+
+    /* Event log */
+    #event-log-panel {
+      flex: 3.5;
+      display: flex;
+      flex-direction: column;
+      border-bottom: 1px solid var(--border);
+      min-height: 0;
+    }
+    #event-log-panel .panel-body { flex: 1; min-height: 0; }
+    #event-filters {
+      display: flex;
+      gap: 2px;
+    }
+    .filter-btn {
+      background: none; border: none;
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      font-size: 9px; font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 3px;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      transition: all 0.1s;
+    }
+    .filter-btn:hover { color: var(--text); }
+    .filter-btn.active { background: var(--accent-dim); color: var(--accent); }
+
+    .event-row {
+      font-size: 10px;
+      padding: 3px 8px;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      border-bottom: 1px solid rgba(30,30,58,0.3);
+    }
+    .event-row:last-child { border-bottom: none; }
+    .event-row .ev-time {
+      color: var(--text-dim);
+      font-size: 9px;
+      min-width: 40px;
+      flex-shrink: 0;
+      padding-top: 1px;
+    }
+    .event-row .ev-dot {
+      width: 5px; height: 5px; border-radius: 50%;
+      flex-shrink: 0;
+      margin-top: 4px;
+    }
+    .event-row .ev-text { color: var(--text); flex: 1; line-height: 1.3; }
+    .ev-type-capture .ev-dot { background: var(--offline); }
+    .ev-type-photo .ev-dot { background: var(--online); }
+    .ev-type-player .ev-dot { background: var(--hunted); }
+    .ev-type-game .ev-dot { background: var(--accent); }
+    .ev-type-admin .ev-dot { background: var(--warning); }
+    .ev-type-default .ev-dot { background: var(--text-dim); }
+
+    /* Captures */
+    #captures-panel {
+      flex: 2.5;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    #captures-panel .panel-body { flex: 1; min-height: 0; }
+    .capture-row {
+      padding: 6px 8px;
+      font-size: 10px;
+      border-bottom: 1px solid rgba(30,30,58,0.3);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .capture-row:last-child { border-bottom: none; }
+    .capture-row .cap-icon {
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .capture-row .cap-hunter { color: var(--hunter); font-weight: 600; }
+    .capture-row .cap-arrow { color: var(--text-dim); margin: 0 2px; }
+    .capture-row .cap-hunted { color: var(--hunted); font-weight: 600; }
+    .capture-row .cap-time { margin-left: auto; color: var(--text-dim); font-size: 9px; }
+
+    /* ═══════════════════ TOAST NOTIFICATIONS ═══════════════════ */
+    #toast-container {
+      position: fixed;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10000;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .toast {
+      background: var(--surface2);
+      border: 1px solid var(--border-bright);
+      border-radius: 6px;
+      padding: 10px 18px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-bright);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+      animation: toast-in 0.3s ease forwards;
+      white-space: nowrap;
+    }
+    .toast.toast-out { animation: toast-out 0.3s ease forwards; }
+    .toast.capture { border-color: var(--offline); }
+    .toast.elimination { border-color: #ff1a3a; }
+    .toast.game { border-color: var(--accent); }
+    .toast.photo { border-color: var(--online); }
+    @keyframes toast-in {
+      from { opacity: 0; transform: translateY(-12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes toast-out {
+      from { opacity: 1; transform: translateY(0); }
+      to { opacity: 0; transform: translateY(-12px); }
+    }
+
+    /* ═══════════════════ CONFIRM MODAL ═══════════════════ */
+    #modal-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(6,6,16,0.8);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(4px);
+    }
+    #modal-overlay.active { display: flex; }
+    .modal {
+      background: var(--surface2);
+      border: 1px solid var(--border-bright);
+      border-radius: 8px;
+      padding: 24px;
+      max-width: 360px;
+      width: 100%;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+    }
+    .modal h3 {
+      font-size: 14px; font-weight: 700; color: var(--text-bright);
+      margin-bottom: 10px;
+    }
+    .modal p { font-size: 12px; color: var(--text-dim); margin-bottom: 18px; line-height: 1.5; }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+    .modal-btn {
+      background: var(--surface3);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 16px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .modal-btn:hover { border-color: var(--text-dim); }
+    .modal-btn.confirm-danger {
+      background: rgba(255,58,90,0.15);
+      border-color: var(--offline);
+      color: var(--offline);
+    }
+    .modal-btn.confirm-danger:hover { background: rgba(255,58,90,0.25); }
+
+    /* Context menu (kick player) */
+    #context-menu {
+      display: none;
+      position: fixed;
+      z-index: 9998;
+      background: var(--surface2);
+      border: 1px solid var(--border-bright);
+      border-radius: 6px;
+      padding: 4px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      min-width: 140px;
+    }
+    #context-menu.active { display: block; }
+    .ctx-item {
+      padding: 6px 12px;
+      font-size: 11px;
+      color: var(--text);
+      border-radius: 4px;
+      cursor: pointer;
+      display: flex; align-items: center; gap: 6px;
+      transition: background 0.1s;
+    }
+    .ctx-item:hover { background: var(--surface3); }
+    .ctx-item.danger { color: var(--offline); }
+    .ctx-item.danger:hover { background: rgba(255,58,90,0.1); }
+
+    /* ═══════════════════ EMPTY STATE ═══════════════════ */
+    .empty {
+      text-align: center;
+      padding: 24px 16px;
+      color: var(--text-dim);
+      font-size: 11px;
+    }
+
+    /* ═══════════════════ UTILITY ═══════════════════ */
+    .no-select { user-select: none; }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════ LOGIN ═══════════ -->
+<div id="login">
+  <div class="logo">SnapHunt</div>
+  <div class="title">Mission Control</div>
+  <input type="password" id="password" placeholder="Admin-Passwort" autofocus />
+  <button onclick="login()">Zugang</button>
+  <div class="error" id="login-error"></div>
+</div>
+
+<!-- ═══════════ APP ═══════════ -->
+<div id="app">
+  <!-- LEFT -->
+  <div id="col-left" class="no-select">
+    <div id="game-list-wrap">
+      <div id="game-list-head">
+        <span class="label">Aktive Spiele</span>
+        <button class="refresh-btn" onclick="loadGames()">Refresh</button>
+      </div>
+      <div id="game-list"></div>
+    </div>
+
+    <div id="history-list-wrap">
+      <div id="history-list-head">
+        <span class="label">History</span>
+        <button class="refresh-btn" onclick="loadHistory()">Mehr</button>
+      </div>
+      <div id="history-list"></div>
+    </div>
+
+    <div id="config-toggle" onclick="toggleConfig()">
+      <span class="label">Game Config</span>
+      <span class="arrow">&#9662;</span>
+    </div>
+    <div id="config-panel">
+      <div id="config-body" class="config-grid"></div>
+    </div>
+
+    <div id="player-panel"></div>
+
+    <div id="stats-panel"></div>
+
+    <div id="settings-toggle" onclick="toggleSettings()" style="cursor:pointer;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--border);margin-top:8px;">
+      <span class="label">App Settings</span>
+      <span class="arrow" id="settings-arrow">&#9662;</span>
+    </div>
+    <div id="settings-panel" style="max-height:0;overflow:hidden;transition:max-height 0.3s;">
+      <div style="padding:8px 12px;">
+        <label style="font-size:10px;letter-spacing:1px;color:var(--text-dim);text-transform:uppercase;">Spiel-Passwort</label>
+        <div style="display:flex;gap:6px;margin-top:4px;">
+          <input type="text" id="setting-game-password" placeholder="leer = kein Passwort" style="flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:6px 8px;color:var(--text);font-size:12px;font-family:var(--mono);" />
+          <button onclick="saveSettings()" style="background:var(--primary);color:#fff;border:none;border-radius:4px;padding:6px 12px;font-size:11px;cursor:pointer;">Speichern</button>
+        </div>
+        <div id="settings-msg" style="font-size:10px;color:var(--primary);margin-top:4px;min-height:14px;"></div>
+
+        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+          <label style="font-size:10px;letter-spacing:1px;color:var(--text-dim);text-transform:uppercase;">Admin-Passwort ändern</label>
+          <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;">
+            <input type="password" id="setting-current-pw" placeholder="Aktuelles Passwort" style="background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:6px 8px;color:var(--text);font-size:12px;font-family:var(--mono);" />
+            <input type="password" id="setting-new-pw" placeholder="Neues Passwort" style="background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:6px 8px;color:var(--text);font-size:12px;font-family:var(--mono);" />
+            <button onclick="changeAdminPassword()" style="background:var(--primary);color:#fff;border:none;border-radius:4px;padding:6px 12px;font-size:11px;cursor:pointer;align-self:flex-end;">Ändern</button>
+          </div>
+          <div id="pw-change-msg" style="font-size:10px;color:var(--primary);margin-top:4px;min-height:14px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CENTER -->
+  <div id="col-center">
+    <div id="status-bar">
+      <div id="timer-display">
+        <div id="timer-value">--:--</div>
+        <div class="timer-label">remaining</div>
+      </div>
+      <div class="status-divider"></div>
+      <div id="round-display">--</div>
+      <div class="status-divider"></div>
+      <div id="player-counts">
+        <span><span class="cnt-val" id="cnt-online">0</span>/<span id="cnt-total">0</span> online</span>
+        <span><span class="cnt-val" id="cnt-captured">0</span> captured</span>
+        <span><span class="cnt-val" id="cnt-eliminated">0</span> elim</span>
+      </div>
+      <div class="status-right">
+        <div id="game-status-badge" class="badge badge-lobby">No Game</div>
+        <div id="socket-status">
+          <div id="socket-dot"></div>
+          <span id="socket-label">--</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="map-wrap">
+      <div id="map"></div>
+      <div id="map-controls">
+        <button class="map-btn active" id="btn-tracks" onclick="toggleTracks()">Tracks</button>
+        <button class="map-btn active" id="btn-labels" onclick="toggleLabels()">Labels</button>
+        <button class="map-btn" onclick="fitAllPlayers()">Fit All</button>
+      </div>
+      <div id="game-actions"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div id="col-right">
+    <div id="photo-rounds">
+      <div class="panel-head">
+        <span class="label">Photo Rounds</span>
+      </div>
+      <div class="panel-body" id="photo-rounds-body"></div>
+    </div>
+
+    <div id="event-log-panel">
+      <div class="panel-head">
+        <span class="label">Events</span>
+        <div id="event-filters">
+          <button class="filter-btn active" data-filter="all" onclick="setEventFilter('all')">All</button>
+          <button class="filter-btn" data-filter="photo" onclick="setEventFilter('photo')">Photo</button>
+          <button class="filter-btn" data-filter="capture" onclick="setEventFilter('capture')">Cap</button>
+          <button class="filter-btn" data-filter="player" onclick="setEventFilter('player')">Player</button>
+        </div>
+      </div>
+      <div class="panel-body" id="event-log-body"></div>
+    </div>
+
+    <div id="captures-panel">
+      <div class="panel-head">
+        <span class="label">Captures</span>
+      </div>
+      <div class="panel-body" id="captures-body"></div>
+    </div>
+
+    <div id="photos-panel" style="flex:3; display:flex; flex-direction:column; border-top:1px solid var(--border); min-height:0;">
+      <div class="panel-head">
+        <span class="label">Fotos</span>
+        <span id="photo-count-label" style="font-size:9px; color:var(--text-dim)"></span>
+      </div>
+      <div class="panel-body" id="photos-body" style="flex:1; min-height:0;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Lightbox -->
+<div id="lightbox" onclick="closeLightbox()">
+  <img id="lightbox-img" src="" onclick="event.stopPropagation()" />
+</div>
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<!-- Confirm modal -->
+<div id="modal-overlay" onclick="closeModal()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <h3 id="modal-title">Confirm</h3>
+    <p id="modal-text">Are you sure?</p>
+    <div class="modal-actions">
+      <button class="modal-btn" onclick="closeModal()">Abbrechen</button>
+      <button class="modal-btn confirm-danger" id="modal-confirm">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- Context menu -->
+<div id="context-menu">
+  <div class="ctx-item" id="ctx-pan" onclick="ctxPan()">Auf Map zeigen</div>
+  <div class="ctx-item danger" id="ctx-kick" onclick="ctxKick()">Kick Player</div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════════════════
+let map, socket;
+let currentGameId = null;
+let currentGameData = null;
+let playerMarkers = {};
+let playerLabels = {};
+let trackLines = {};
+let areaLayer = null;
+let games = [];
+let photoRoundsData = [];
+let showTracks = true;
+let showLabels = true;
+let eventFilter = 'all';
+let heartbeat = null; // latest admin heartbeat
+let pollInterval = null;
+let ctxPlayerId = null;
+let ctxPlayerName = '';
+let historyGames = [];
+let historyOffset = 0;
+
+const HUNTER_COLOR = '#ff6b4a';
+const HUNTED_COLOR = '#4ac8ff';
+
+// ══════════════════════════════════════════════════════════
+// LOGIN
+// ══════════════════════════════════════════════════════════
+async function login() {
+  const pw = document.getElementById('password').value;
+  const res = await fetch('/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: pw }),
+  });
+  if (!res.ok) {
+    document.getElementById('login-error').textContent = 'Falsches Passwort';
+    return;
+  }
+  enterApp();
+}
+document.getElementById('password').addEventListener('keydown', e => {
+  if (e.key === 'Enter') login();
+});
+
+// Auto-login check
+(async () => {
+  try {
+    const res = await fetch('/api/admin/games');
+    if (res.ok) enterApp();
+  } catch {}
+})();
+
+function enterApp() {
+  document.getElementById('login').style.display = 'none';
+  document.getElementById('app').classList.add('active');
+  initMap();
+  loadGames();
+  loadHistory();
+}
+
+// ══════════════════════════════════════════════════════════
+// MAP
+// ══════════════════════════════════════════════════════════
+function initMap() {
+  map = L.map('map', {
+    zoomControl: true,
+    attributionControl: false,
+  }).setView([48.44, 15.58], 14);
+
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 19,
+  }).addTo(map);
+}
+
+// ══════════════════════════════════════════════════════════
+// GAMES
+// ══════════════════════════════════════════════════════════
+async function loadGames() {
+  const res = await fetch('/api/admin/games');
+  if (!res.ok) return;
+  const data = await res.json();
+  games = data.games;
+  renderGameList();
+}
+
+function renderGameList() {
+  const el = document.getElementById('game-list');
+  if (games.length === 0) {
+    el.innerHTML = '<div class="empty">Keine aktiven Spiele</div>';
+    return;
+  }
+  el.innerHTML = games.map(g => `
+    <div class="game-card ${g.id === currentGameId ? 'active' : ''}" onclick="selectGame('${g.id}')">
+      <div class="gc-top">
+        <span class="gc-name">${esc(g.name || g.join_code)}</span>
+        <span class="badge badge-${g.status}">${g.status}</span>
+      </div>
+      <div class="gc-meta">
+        <span>${g.join_code}</span>
+        <span>${g.online_count}/${g.player_count} online</span>
+        ${g.area_radius_m ? `<span>${g.area_radius_m}m</span>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+// ══════════════════════════════════════════════════════════
+// HISTORY
+// ══════════════════════════════════════════════════════════
+async function loadHistory(append = false) {
+  if (!append) historyOffset = 0;
+  const res = await fetch(`/api/admin/games/history?limit=15&offset=${historyOffset}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  if (append) {
+    historyGames = [...historyGames, ...data.games];
+  } else {
+    historyGames = data.games;
+  }
+  historyOffset = historyGames.length;
+  renderHistoryList();
+}
+
+function renderHistoryList() {
+  const el = document.getElementById('history-list');
+  if (historyGames.length === 0) {
+    el.innerHTML = '<div class="empty">Keine abgeschlossenen Spiele</div>';
+    return;
+  }
+  el.innerHTML = historyGames.map(g => {
+    const dur = g.duration_s ? fmtDuration(g.duration_s) : '--';
+    const date = g.ended_at ? new Date(g.ended_at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
+    const time = g.ended_at ? new Date(g.ended_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+    return `
+    <div class="history-card ${g.id === currentGameId ? 'active' : ''}" onclick="selectGame('${g.id}')">
+      <div class="hc-top">
+        <span class="hc-name">${esc(g.name || g.join_code)}</span>
+        <span class="hc-winner ${g.winner_role}">${g.winner_role || '?'}</span>
+      </div>
+      <div class="hc-meta">
+        <span>${date} ${time}</span>
+        <span>${dur}</span>
+        <span>${g.player_count} Spieler</span>
+        <span>${g.capture_count} Cap</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function fmtDuration(s) {
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return `${m}:${String(sec).padStart(2,'0')}`;
+}
+
+// ══════════════════════════════════════════════════════════
+// SELECT GAME
+// ══════════════════════════════════════════════════════════
+async function selectGame(gameId) {
+  currentGameId = gameId;
+  heartbeat = null;
+  renderGameList();
+  renderHistoryList();
+
+  // Clear map
+  Object.values(playerMarkers).forEach(m => map.removeLayer(m));
+  Object.values(playerLabels).forEach(l => map.removeLayer(l));
+  Object.values(trackLines).forEach(l => map.removeLayer(l));
+  playerMarkers = {};
+  playerLabels = {};
+  trackLines = {};
+  if (areaLayer) { map.removeLayer(areaLayer); areaLayer = null; }
+
+  // Disconnect old socket + polling
+  if (socket) { socket.disconnect(); socket = null; }
+  if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+
+  // Load full state + photo rounds
+  await Promise.all([
+    loadGameState(gameId),
+    loadPhotoRounds(gameId),
+  ]);
+
+  // Check if this is an active game (needs socket + polling)
+  const isFinished = currentGameData?.game?.status === 'finished';
+
+  if (!isFinished) {
+    // Activate spectator cookie + connect socket for live games
+    await fetch(`/api/admin/spectate/${gameId}`);
+    connectSpectatorSocket(gameId);
+
+    // Safety-net polling every 10s
+    pollInterval = setInterval(() => {
+      if (gameId !== currentGameId) return;
+      loadGameState(gameId);
+      loadPhotoRounds(gameId);
+    }, 10000);
+  }
+}
+
+async function loadGameState(gameId) {
+  if (gameId !== currentGameId) return;
+  const res = await fetch(`/api/admin/games/${gameId}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  currentGameData = data;
+
+  renderMap(data);
+  renderStatusBar(data);
+  renderConfig(data.game);
+  renderPlayers(data.players);
+  renderStats(data);
+  renderEvents(data.events);
+  renderCaptures(data.captures);
+  renderGameActions(data.game);
+  renderPhotos(data.photos);
+}
+
+async function loadPhotoRounds(gameId) {
+  const res = await fetch(`/api/admin/games/${gameId}/photo-rounds`);
+  if (!res.ok) return;
+  const data = await res.json();
+  photoRoundsData = data.rounds || [];
+  renderPhotoRounds();
+}
+
+// ══════════════════════════════════════════════════════════
+// STATUS BAR
+// ══════════════════════════════════════════════════════════
+function renderStatusBar(data) {
+  const g = data.game;
+
+  // Timer
+  let remaining = 0;
+  if (g.status === 'finished' && g.started_at && g.ended_at) {
+    const dur = Math.round((new Date(g.ended_at).getTime() - new Date(g.started_at).getTime()) / 1000);
+    updateTimer(dur);
+    document.querySelector('#timer-display .timer-label').textContent = 'duration';
+  } else if (heartbeat) {
+    remaining = heartbeat.time_remaining_s;
+    updateTimer(remaining);
+    document.querySelector('#timer-display .timer-label').textContent = 'remaining';
+  } else if (g.started_at && g.status === 'active') {
+    const elapsed = (Date.now() - new Date(g.started_at).getTime()) / 1000;
+    remaining = Math.max(0, g.round_duration_s - elapsed);
+    updateTimer(remaining);
+    document.querySelector('#timer-display .timer-label').textContent = 'remaining';
+  } else {
+    updateTimer(0);
+    document.querySelector('#timer-display .timer-label').textContent = 'remaining';
+  }
+
+  // Round display
+  const roundEl = document.getElementById('round-display');
+  const roundNum = heartbeat?.current_round || g.current_round_number || 0;
+  const deadline = heartbeat?.round_deadline || g.round_deadline;
+
+  if (deadline) {
+    const deadlineMs = new Date(deadline).getTime();
+    const now = Date.now();
+    if (now < deadlineMs) {
+      const sLeft = Math.ceil((deadlineMs - now) / 1000);
+      roundEl.innerHTML = `<span class="round-active">PHOTO NOW! ${sLeft}s</span>`;
+    } else {
+      roundEl.textContent = `Round ${roundNum}`;
+    }
+  } else {
+    roundEl.textContent = roundNum ? `Round ${roundNum}` : '--';
+  }
+
+  // Player counts
+  const players = data.players || [];
+  const total = players.length;
+  const online = heartbeat?.online_count ?? players.filter(p => p.is_online).length;
+  const captured = heartbeat?.captured_count ?? players.filter(p => p.is_captured).length;
+  const eliminated = players.filter(p => p.status === 'eliminated').length;
+
+  document.getElementById('cnt-online').textContent = online;
+  document.getElementById('cnt-total').textContent = total;
+  document.getElementById('cnt-captured').textContent = captured;
+  document.getElementById('cnt-eliminated').textContent = eliminated;
+
+  // Game status badge
+  const badge = document.getElementById('game-status-badge');
+  badge.textContent = g.status;
+  badge.className = `badge badge-${g.status}`;
+}
+
+function updateTimer(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  document.getElementById('timer-value').textContent =
+    `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+
+// ══════════════════════════════════════════════════════════
+// CONFIG PANEL
+// ══════════════════════════════════════════════════════════
+function toggleConfig() {
+  const panel = document.getElementById('config-panel');
+  const toggle = document.getElementById('config-toggle');
+  panel.classList.toggle('open');
+  toggle.classList.toggle('open');
+}
+
+function renderConfig(game) {
+  const el = document.getElementById('config-body');
+  if (!game) return;
+  const fmtTime = s => s >= 60 ? `${Math.round(s/60)} Min` : `${s}s`;
+  el.innerHTML = `
+    <div class="cfg-item"><div class="cfg-label">Dauer</div><div class="cfg-value">${fmtTime(game.round_duration_s)}</div></div>
+    <div class="cfg-item"><div class="cfg-label">Radius</div><div class="cfg-value">${game.area_radius_m || '--'}m</div></div>
+    <div class="cfg-item"><div class="cfg-label">Foto-Intervall</div><div class="cfg-value">${fmtTime(game.photo_interval_s)}</div></div>
+    <div class="cfg-item"><div class="cfg-label">Foto-Fenster</div><div class="cfg-value">${game.photo_window_s}s</div></div>
+    <div class="cfg-item"><div class="cfg-label">Zone DMG/s</div><div class="cfg-value">${game.zone_damage_per_s}</div></div>
+    <div class="cfg-item"><div class="cfg-label">Pings</div><div class="cfg-value">${game.ping_count}</div></div>
+    <div class="cfg-item"><div class="cfg-label">Max Hunter</div><div class="cfg-value">${game.max_hunters}</div></div>
+    <div class="cfg-item"><div class="cfg-label">Max Hunted</div><div class="cfg-value">${game.max_hunted}</div></div>
+  `;
+}
+
+// ══════════════════════════════════════════════════════════
+// PLAYER LIST
+// ══════════════════════════════════════════════════════════
+function renderPlayers(players) {
+  const el = document.getElementById('player-panel');
+  if (!players || players.length === 0) {
+    el.innerHTML = '<div class="empty">Keine Spieler</div>';
+    return;
+  }
+
+  const hunters = players.filter(p => p.role === 'hunter');
+  const hunted = players.filter(p => p.role === 'hunted');
+
+  el.innerHTML = `
+    <div class="role-header hunter">Hunters <span class="role-count">(${hunters.length})</span></div>
+    ${hunters.map(p => playerRowHTML(p)).join('')}
+    <div class="role-header hunted">Hunted <span class="role-count">(${hunted.length})</span></div>
+    ${hunted.map(p => playerRowHTML(p)).join('')}
+  `;
+}
+
+function playerRowHTML(p) {
+  const hpPct = Math.max(0, Math.min(100, p.hp));
+  const hpColor = hpPct > 60 ? 'var(--online)' : hpPct > 30 ? 'var(--warning)' : 'var(--offline)';
+
+  // Position age
+  let posAge = '';
+  let posStale = false;
+  if (p.position_updated_at) {
+    const ago = Math.round((Date.now() - new Date(p.position_updated_at).getTime()) / 1000);
+    if (ago < 60) {
+      posAge = `${ago}s`;
+      posStale = ago > 30;
+    } else {
+      posAge = `${Math.round(ago / 60)}m`;
+      posStale = true;
+    }
+  }
+
+  // Status badge
+  let statusBadge = '';
+  if (p.is_captured && p.status !== 'eliminated') statusBadge = '<span class="p-status-badge captured">CAPTURED</span>';
+  else if (p.status === 'eliminated') statusBadge = '<span class="p-status-badge eliminated">ELIMINATED</span>';
+  else if (p.status === 'disconnected') statusBadge = '<span class="p-status-badge disconnected">DISCONN</span>';
+
+  return `
+    <div class="player-row" onclick="panToPlayer('${p.id}')" oncontextmenu="showPlayerCtx(event, '${p.id}', '${esc(p.display_name)}')">
+      <div class="p-dot ${p.is_online ? 'on' : 'off'}"></div>
+      <div class="p-info">
+        <div class="p-name-line">
+          <span class="p-name">${esc(p.display_name)}</span>
+          ${p.is_master ? '<span class="p-master">&#9733;</span>' : ''}
+          ${statusBadge}
+        </div>
+        <div class="p-stats">
+          ${posAge ? `<span class="p-pos-age ${posStale ? 'stale' : ''}">${posAge}</span>` : ''}
+          <span>${p.photo_count || 0} foto${p.miss_count ? ` / ${p.miss_count} miss` : ''}</span>
+          ${p.distance_m ? `<span>${p.distance_m}m</span>` : ''}
+        </div>
+      </div>
+      <div class="p-right">
+        <div class="hp-bar-wrap">
+          <div class="hp-bar" style="width:${hpPct}%;background:${hpColor}"></div>
+        </div>
+        <span style="font-size:9px;color:var(--text-dim)">${Math.round(p.hp)}hp</span>
+      </div>
+    </div>
+  `;
+}
+
+function panToPlayer(playerId) {
+  const marker = playerMarkers[playerId];
+  if (marker) map.panTo(marker.getLatLng(), { animate: true, duration: 0.5 });
+}
+
+// ══════════════════════════════════════════════════════════
+// LIVE STATS
+// ══════════════════════════════════════════════════════════
+function renderStats(data) {
+  const el = document.getElementById('stats-panel');
+  const s = data.stats || {};
+  const players = data.players || [];
+
+  // Distance leader
+  let distLeader = '--';
+  let maxDist = 0;
+  for (const p of players) {
+    if ((p.distance_m || 0) > maxDist) {
+      maxDist = p.distance_m;
+      distLeader = p.display_name;
+    }
+  }
+
+  // Pings used
+  const totalPingsUsed = players.reduce((sum, p) => {
+    const game = data.game;
+    const maxPings = p.role === 'hunter' ? (game?.ping_count || 1) : 0;
+    return sum + Math.max(0, maxPings - (p.pings_remaining || 0));
+  }, 0);
+
+  el.innerHTML = `
+    <div class="stat-box"><div class="s-val">${s.total_photos || 0}</div><div class="s-label">Photos</div></div>
+    <div class="stat-box"><div class="s-val">${s.total_captures || 0}</div><div class="s-label">Captures</div></div>
+    <div class="stat-box"><div class="s-val">${totalPingsUsed}</div><div class="s-label">Pings Used</div></div>
+    <div class="stat-box"><div class="s-val" title="${esc(distLeader)}">${maxDist}m</div><div class="s-label">Top Dist</div></div>
+  `;
+}
+
+// ══════════════════════════════════════════════════════════
+// PHOTO ROUNDS
+// ══════════════════════════════════════════════════════════
+function renderPhotoRounds() {
+  const el = document.getElementById('photo-rounds-body');
+  if (!photoRoundsData || photoRoundsData.length === 0) {
+    el.innerHTML = '<div class="empty">Noch keine Foto-Runden</div>';
+    return;
+  }
+
+  const latest = photoRoundsData[0];
+  const isActive = latest && new Date(latest.deadline).getTime() > Date.now();
+
+  let html = '';
+
+  // Current/latest round prominent
+  if (latest) {
+    const uploads = latest.uploads || [];
+    const misses = latest.misses || [];
+    const huntedPlayers = currentGameData?.players?.filter(p => p.role === 'hunted' && !p.is_captured && p.status !== 'left') || [];
+
+    const uploadedIds = new Set(uploads.map(u => u.player_id));
+    const missedIds = new Set(misses.map(m => m.player_id));
+
+    html += `<div class="current-round">
+      <div class="cr-header">
+        <span class="cr-title">${isActive ? 'Active' : 'Latest'} Round ${latest.round_number}</span>
+        <span class="cr-time">${formatTime(latest.deadline)}</span>
+      </div>
+      <div class="cr-players">`;
+
+    for (const p of huntedPlayers) {
+      let cls = 'pending';
+      let icon = '&#9203;';
+      if (uploadedIds.has(p.id)) { cls = 'uploaded'; icon = '&#10003;'; }
+      else if (missedIds.has(p.id)) { cls = 'missed'; icon = '&#10007;'; }
+      html += `<div class="cr-player-chip ${cls}">${icon} ${esc(p.display_name)}</div>`;
+    }
+
+    html += `</div></div>`;
+  }
+
+  // History
+  for (let i = (latest ? 1 : 0); i < photoRoundsData.length; i++) {
+    const r = photoRoundsData[i];
+    const uploads = r.uploads?.length || 0;
+    const misses = r.misses?.length || 0;
+    html += `<div class="round-history-item">
+      <span class="rh-num">Round ${r.round_number}</span>
+      <div class="rh-stats">
+        <span class="rh-ok">${uploads} ok</span>
+        ${misses > 0 ? `<span class="rh-miss">${misses} miss</span>` : ''}
+      </div>
+    </div>`;
+  }
+
+  el.innerHTML = html;
+}
+
+// ══════════════════════════════════════════════════════════
+// EVENT LOG
+// ══════════════════════════════════════════════════════════
+function setEventFilter(filter) {
+  eventFilter = filter;
+  document.querySelectorAll('.filter-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.filter === filter);
+  });
+  if (currentGameData) renderEvents(currentGameData.events);
+}
+
+function getEventCategory(type) {
+  if (type.includes('capture') || type.includes('caught')) return 'capture';
+  if (type.includes('photo') || type.includes('miss')) return 'photo';
+  if (type.includes('player') || type.includes('join') || type.includes('leave') || type.includes('kick') || type.includes('connect')) return 'player';
+  if (type.includes('game') || type.includes('start') || type.includes('finish')) return 'game';
+  if (type.includes('admin')) return 'admin';
+  return 'default';
+}
+
+function renderEvents(events) {
+  const el = document.getElementById('event-log-body');
+  if (!events || events.length === 0) {
+    el.innerHTML = '<div class="empty">Keine Events</div>';
+    return;
+  }
+
+  const filtered = eventFilter === 'all'
+    ? events
+    : events.filter(e => getEventCategory(e.event_type) === eventFilter);
+
+  if (filtered.length === 0) {
+    el.innerHTML = '<div class="empty">Keine Events in diesem Filter</div>';
+    return;
+  }
+
+  el.innerHTML = filtered.slice(0, 50).map(e => {
+    const cat = getEventCategory(e.event_type);
+    const time = formatTime(e.created_at);
+    const name = e.player_name ? `${esc(e.player_name)}: ` : '';
+    const text = `${name}${formatEventType(e.event_type)}`;
+    return `<div class="event-row ev-type-${cat}">
+      <span class="ev-time">${time}</span>
+      <span class="ev-dot"></span>
+      <span class="ev-text">${text}</span>
+    </div>`;
+  }).join('');
+}
+
+function formatEventType(type) {
+  return type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+// ══════════════════════════════════════════════════════════
+// CAPTURES
+// ══════════════════════════════════════════════════════════
+function renderCaptures(captures) {
+  const el = document.getElementById('captures-body');
+  if (!captures || captures.length === 0) {
+    el.innerHTML = '<div class="empty">Noch keine Captures</div>';
+    return;
+  }
+  el.innerHTML = captures.map(c => `
+    <div class="capture-row">
+      <span class="cap-hunter">${esc(c.hunter_name)}</span>
+      <span class="cap-arrow">&rarr;</span>
+      <span class="cap-hunted">${esc(c.hunted_name)}</span>
+      <span class="cap-time">${formatTime(c.confirmed_at || c.created_at)}</span>
+    </div>
+  `).join('');
+}
+
+// ══════════════════════════════════════════════════════════
+// MAP RENDERING
+// ══════════════════════════════════════════════════════════
+function renderMap(data) {
+  const { game, players } = data;
+
+  // Play area
+  if (game.play_area && !areaLayer) {
+    areaLayer = L.geoJSON(game.play_area, {
+      style: { color: '#8b6fff', weight: 1.5, fillOpacity: 0.04, dashArray: '8 4' },
+    }).addTo(map);
+    map.fitBounds(areaLayer.getBounds(), { padding: [50, 50] });
+  }
+
+  // Players
+  const activeIds = new Set();
+  for (const p of players) {
+    if (!p.lat || !p.lng) continue;
+    activeIds.add(p.id);
+    const color = p.role === 'hunter' ? HUNTER_COLOR : HUNTED_COLOR;
+    const isOut = p.is_captured || p.status === 'eliminated';
+
+    // Build SVG marker with HP ring
+    const hpPct = Math.max(0, Math.min(100, p.hp));
+    const hpColor = hpPct > 60 ? '#3dff7a' : hpPct > 30 ? '#ffb84a' : '#ff3a5a';
+    const circumference = 2 * Math.PI * 14;
+    const dashLen = (hpPct / 100) * circumference;
+
+    const svgIcon = `
+      <svg width="36" height="36" viewBox="0 0 36 36" style="filter:${isOut ? 'grayscale(1) opacity(0.35)' : `drop-shadow(0 2px 6px ${color}44)`}">
+        <circle cx="18" cy="18" r="14" fill="none" stroke="${hpColor}" stroke-width="2.5"
+          stroke-dasharray="${dashLen} ${circumference}" stroke-dashoffset="0"
+          transform="rotate(-90 18 18)" opacity="${isOut ? 0.2 : 0.7}"/>
+        <circle cx="18" cy="18" r="10" fill="${color}" opacity="${p.is_online ? 1 : 0.4}"/>
+        <text x="18" y="22" text-anchor="middle" fill="#000" font-size="10" font-weight="700"
+          font-family="JetBrains Mono, monospace">${esc(p.display_name.charAt(0).toUpperCase())}</text>
+      </svg>`;
+
+    const icon = L.divIcon({
+      className: '',
+      html: svgIcon,
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+    });
+
+    if (playerMarkers[p.id]) {
+      playerMarkers[p.id].setLatLng([p.lat, p.lng]);
+      playerMarkers[p.id].setIcon(icon);
+    } else {
+      const marker = L.marker([p.lat, p.lng], { icon }).addTo(map);
+      marker.bindPopup(`
+        <b>${esc(p.display_name)}</b>${p.is_master ? ' &#9733;' : ''}<br>
+        <span style="color:${color}">${p.role}</span> | HP: ${Math.round(p.hp)}<br>
+        ${p.is_online ? '<span style="color:#3dff7a">Online</span>' : '<span style="color:#ff3a5a">Offline</span>'}
+        ${p.is_captured ? '<br><b style="color:#ff3a5a">CAPTURED</b>' : ''}
+        ${p.status === 'eliminated' ? '<br><b style="color:#ff1a3a">ELIMINATED</b>' : ''}
+        <br>Photos: ${p.photo_count || 0} | Misses: ${p.miss_count || 0}
+        ${p.distance_m ? `<br>Distance: ${p.distance_m}m` : ''}
+      `);
+      playerMarkers[p.id] = marker;
+    }
+
+    // Name label
+    if (showLabels) {
+      if (playerLabels[p.id]) {
+        playerLabels[p.id].setLatLng([p.lat, p.lng]);
+      } else {
+        playerLabels[p.id] = L.marker([p.lat, p.lng], {
+          icon: L.divIcon({
+            className: 'map-label',
+            html: esc(p.display_name),
+            iconSize: null,
+            iconAnchor: [-4, -6],
+          }),
+          interactive: false,
+        }).addTo(map);
+      }
+    }
+
+    // Track lines
+    if (showTracks && p.track && p.track.length > 1) {
+      const latlngs = p.track.map(t => [t.lat, t.lng]);
+      if (trackLines[p.id]) {
+        trackLines[p.id].setLatLngs(latlngs);
+      } else {
+        trackLines[p.id] = L.polyline(latlngs, {
+          color, weight: 1.5, opacity: 0.4, dashArray: '4 4',
+        }).addTo(map);
+      }
+    }
+  }
+
+  // Cleanup removed players
+  for (const id of Object.keys(playerMarkers)) {
+    if (!activeIds.has(id)) {
+      map.removeLayer(playerMarkers[id]);
+      delete playerMarkers[id];
+      if (playerLabels[id]) { map.removeLayer(playerLabels[id]); delete playerLabels[id]; }
+      if (trackLines[id]) { map.removeLayer(trackLines[id]); delete trackLines[id]; }
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+// MAP CONTROLS
+// ══════════════════════════════════════════════════════════
+function toggleTracks() {
+  showTracks = !showTracks;
+  document.getElementById('btn-tracks').classList.toggle('active', showTracks);
+  if (!showTracks) {
+    Object.values(trackLines).forEach(l => map.removeLayer(l));
+    trackLines = {};
+  } else if (currentGameData) {
+    renderMap(currentGameData);
+  }
+}
+
+function toggleLabels() {
+  showLabels = !showLabels;
+  document.getElementById('btn-labels').classList.toggle('active', showLabels);
+  if (!showLabels) {
+    Object.values(playerLabels).forEach(l => map.removeLayer(l));
+    playerLabels = {};
+  } else if (currentGameData) {
+    renderMap(currentGameData);
+  }
+}
+
+function fitAllPlayers() {
+  const markers = Object.values(playerMarkers);
+  if (markers.length === 0) return;
+  const group = L.featureGroup(markers);
+  map.fitBounds(group.getBounds(), { padding: [50, 50], maxZoom: 17 });
+}
+
+// ══════════════════════════════════════════════════════════
+// GAME ACTIONS
+// ══════════════════════════════════════════════════════════
+function renderGameActions(game) {
+  const el = document.getElementById('game-actions');
+  if (game.status !== 'active') {
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML = `
+    <button class="action-btn danger" onclick="confirmEndGame()">End Game</button>
+  `;
+}
+
+function confirmEndGame() {
+  document.getElementById('modal-title').textContent = 'Spiel beenden?';
+  document.getElementById('modal-text').textContent = 'Das Spiel wird sofort beendet. Diese Aktion kann nicht ruckgangig gemacht werden.';
+  const btn = document.getElementById('modal-confirm');
+  btn.textContent = 'Spiel beenden';
+  btn.onclick = async () => {
+    await fetch(`/api/admin/games/${currentGameId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'end_game', winner_role: 'hunted' }),
+    });
+    closeModal();
+    loadGameState(currentGameId);
+    showToast('Spiel beendet', 'game');
+  };
+  document.getElementById('modal-overlay').classList.add('active');
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('active');
+}
+
+// ══════════════════════════════════════════════════════════
+// CONTEXT MENU (KICK)
+// ══════════════════════════════════════════════════════════
+function showPlayerCtx(e, playerId, playerName) {
+  e.preventDefault();
+  ctxPlayerId = playerId;
+  ctxPlayerName = playerName;
+  const menu = document.getElementById('context-menu');
+  menu.style.left = e.clientX + 'px';
+  menu.style.top = e.clientY + 'px';
+  menu.classList.add('active');
+}
+
+document.addEventListener('click', () => {
+  document.getElementById('context-menu').classList.remove('active');
+});
+
+function ctxPan() {
+  if (ctxPlayerId) panToPlayer(ctxPlayerId);
+}
+
+function ctxKick() {
+  if (!ctxPlayerId) return;
+  document.getElementById('modal-title').textContent = 'Spieler kicken?';
+  document.getElementById('modal-text').textContent = `"${ctxPlayerName}" wird aus dem Spiel entfernt.`;
+  const btn = document.getElementById('modal-confirm');
+  btn.textContent = 'Kick';
+  btn.onclick = async () => {
+    await fetch(`/api/admin/games/${currentGameId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'kick_player', player_id: ctxPlayerId }),
+    });
+    closeModal();
+    loadGameState(currentGameId);
+    showToast(`${ctxPlayerName} gekickt`, 'elimination');
+  };
+  document.getElementById('modal-overlay').classList.add('active');
+}
+
+// ══════════════════════════════════════════════════════════
+// SPECTATOR SOCKET
+// ══════════════════════════════════════════════════════════
+function connectSpectatorSocket(gameId) {
+  socket = io({ path: '/socket.io', withCredentials: true });
+
+  socket.on('connect', () => {
+    document.getElementById('socket-dot').classList.add('connected');
+    document.getElementById('socket-label').textContent = 'Live';
+  });
+  socket.on('disconnect', () => {
+    document.getElementById('socket-dot').classList.remove('connected');
+    document.getElementById('socket-label').textContent = 'Off';
+  });
+
+  // Admin heartbeat — drives the timer + counts (replaces polling)
+  socket.on('admin:heartbeat', (data) => {
+    heartbeat = data;
+    updateTimer(data.time_remaining_s);
+
+    // Update counts
+    document.getElementById('cnt-online').textContent = data.online_count;
+    document.getElementById('cnt-captured').textContent = data.captured_count;
+
+    // Update round display
+    const roundEl = document.getElementById('round-display');
+    if (data.round_deadline) {
+      const deadlineMs = new Date(data.round_deadline).getTime();
+      const now = Date.now();
+      if (now < deadlineMs) {
+        const sLeft = Math.ceil((deadlineMs - now) / 1000);
+        roundEl.innerHTML = `<span class="round-active">PHOTO NOW! ${sLeft}s</span>`;
+      } else {
+        roundEl.textContent = `Round ${data.current_round}`;
+      }
+    } else {
+      roundEl.textContent = data.current_round ? `Round ${data.current_round}` : '--';
+    }
+  });
+
+  // Real-time position updates
+  socket.on('location:player', (data) => {
+    if (!data.player_id || !data.lat || !data.lng) return;
+    const marker = playerMarkers[data.player_id];
+    if (marker) marker.setLatLng([data.lat, data.lng]);
+    const label = playerLabels[data.player_id];
+    if (label) label.setLatLng([data.lat, data.lng]);
+  });
+
+  // HP updates
+  socket.on('player:hp_update', (data) => {
+    if (!currentGameData) return;
+    const p = currentGameData.players.find(p => p.id === data.player_id);
+    if (p) {
+      p.hp = data.hp;
+      renderPlayers(currentGameData.players);
+      // Update marker icon
+      renderMap(currentGameData);
+    }
+  });
+
+  // Capture
+  socket.on('capture:confirmed', (data) => {
+    showToast(`${esc(data.hunted_name)} captured!`, 'capture');
+    reloadFullState();
+  });
+
+  // Eliminated
+  socket.on('player:eliminated', (data) => {
+    showToast(`Player eliminated (${data.reason})`, 'elimination');
+    reloadFullState();
+  });
+
+  // Player kicked
+  socket.on('player:kicked', () => reloadFullState());
+
+  // Online/offline
+  socket.on('player:online', () => reloadFullState());
+  socket.on('player:offline', () => reloadFullState());
+  socket.on('player:reconnected', (data) => {
+    showToast(`${esc(data.display_name)} reconnected`, 'game');
+    reloadFullState();
+  });
+
+  // Game lifecycle
+  socket.on('game:started', () => {
+    showToast('Game started!', 'game');
+    reloadFullState();
+  });
+  socket.on('game:finished', (data) => {
+    showToast(`Game finished! Winner: ${data.winner_role}`, 'game');
+    reloadFullState();
+    loadGames();
+  });
+
+  // Photo rounds
+  socket.on('photo:round_start', (data) => {
+    showToast(`Photo Round ${data.round_number} started!`, 'photo');
+    loadPhotoRounds(currentGameId);
+  });
+
+  // Ping flashes
+  socket.on('ping:result', (data) => {
+    if (data.positions) {
+      for (const p of data.positions) flashPosition(p.lat, p.lng, p.display_name, HUNTED_COLOR);
+    }
+    showToast('PING activated!', 'game');
+  });
+  socket.on('ping:alert', (data) => {
+    if (data.positions) {
+      for (const p of data.positions) flashPosition(p.lat, p.lng, p.display_name, HUNTER_COLOR);
+    }
+  });
+
+  // Photo miss reveals
+  socket.on('photo:missed_reveal', (data) => {
+    if (data.players) {
+      for (const p of data.players) flashPosition(p.lat, p.lng, `MISS: ${p.player_name}`, '#ffb84a');
+    }
+    showToast(`${data.players?.length || 0} photo miss(es) revealed!`, 'photo');
+  });
+}
+
+// Debounced full state reload
+let reloadTimer = null;
+function reloadFullState() {
+  if (reloadTimer) return;
+  reloadTimer = setTimeout(async () => {
+    reloadTimer = null;
+    if (currentGameId) {
+      await Promise.all([
+        loadGameState(currentGameId),
+        loadPhotoRounds(currentGameId),
+      ]);
+    }
+  }, 300);
+}
+
+function flashPosition(lat, lng, label, color) {
+  const circle = L.circleMarker([lat, lng], {
+    radius: 20, color, fillColor: color, fillOpacity: 0.2, weight: 2,
+  }).addTo(map);
+  circle.bindTooltip(label, { permanent: true, className: 'map-label' });
+  setTimeout(() => map.removeLayer(circle), 5000);
+}
+
+// ══════════════════════════════════════════════════════════
+// TOASTS
+// ══════════════════════════════════════════════════════════
+function showToast(message, type = 'game') {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.classList.add('toast-out');
+    setTimeout(() => toast.remove(), 300);
+  }, 3500);
+}
+
+// ══════════════════════════════════════════════════════════
+// PHOTO GALLERY
+// ══════════════════════════════════════════════════════════
+function renderPhotos(photos) {
+  const el = document.getElementById('photos-body');
+  const countEl = document.getElementById('photo-count-label');
+
+  if (!photos || photos.length === 0) {
+    el.innerHTML = '<div class="empty">Keine Fotos</div>';
+    countEl.textContent = '';
+    return;
+  }
+
+  countEl.textContent = `${photos.length} Fotos`;
+  el.innerHTML = `<div class="photo-gallery">${photos.map(p => `
+    <div class="photo-thumb" onclick="openLightbox('${p.full_url}')" title="R${p.round_number} - ${esc(p.player_name)}">
+      <img src="${p.thumb_url}" loading="lazy" alt="" />
+      <span class="pt-round">R${p.round_number}</span>
+      <span class="pt-player">${esc(p.player_name)}</span>
+    </div>
+  `).join('')}</div>`;
+}
+
+function openLightbox(url) {
+  document.getElementById('lightbox-img').src = url;
+  document.getElementById('lightbox').classList.add('active');
+}
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('active');
+  document.getElementById('lightbox-img').src = '';
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// ══════════════════════════════════════════════════════════
+// UTILS
+// ══════════════════════════════════════════════════════════
+function esc(s) {
+  const d = document.createElement('div');
+  d.textContent = s || '';
+  return d.innerHTML;
+}
+
+function formatTime(ts) {
+  if (!ts) return '--';
+  return new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+// ══════════════════════════════════════════════════════════
+// APP SETTINGS
+// ══════════════════════════════════════════════════════════
+let settingsOpen = false;
+function toggleSettings() {
+  settingsOpen = !settingsOpen;
+  const panel = document.getElementById('settings-panel');
+  const arrow = document.getElementById('settings-arrow');
+  panel.style.maxHeight = settingsOpen ? '400px' : '0';
+  arrow.style.transform = settingsOpen ? 'rotate(180deg)' : '';
+  if (settingsOpen) loadSettings();
+}
+
+async function loadSettings() {
+  try {
+    const res = await fetch('/api/admin/settings', { credentials: 'include' });
+    if (!res.ok) return;
+    const data = await res.json();
+    document.getElementById('setting-game-password').value = data.game_password || '';
+  } catch {}
+}
+
+async function saveSettings() {
+  const pw = document.getElementById('setting-game-password').value;
+  try {
+    const res = await fetch('/api/admin/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ game_password: pw }),
+    });
+    const msg = document.getElementById('settings-msg');
+    if (res.ok) {
+      msg.textContent = 'Gespeichert!';
+      msg.style.color = 'var(--primary)';
+    } else {
+      msg.textContent = 'Fehler';
+      msg.style.color = 'var(--offline)';
+    }
+    setTimeout(() => msg.textContent = '', 3000);
+  } catch {}
+}
+
+async function changeAdminPassword() {
+  const currentPw = document.getElementById('setting-current-pw').value;
+  const newPw = document.getElementById('setting-new-pw').value;
+  const msg = document.getElementById('pw-change-msg');
+  if (!currentPw || !newPw) { msg.textContent = 'Beide Felder ausfüllen'; msg.style.color = 'var(--offline)'; return; }
+  try {
+    const res = await fetch('/api/admin/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ current_password: currentPw, new_password: newPw }),
+    });
+    if (res.ok) {
+      msg.textContent = 'Passwort geändert!';
+      msg.style.color = 'var(--primary)';
+      document.getElementById('setting-current-pw').value = '';
+      document.getElementById('setting-new-pw').value = '';
+    } else {
+      const err = await res.json();
+      msg.textContent = err.message || 'Fehler';
+      msg.style.color = 'var(--offline)';
+    }
+    setTimeout(() => msg.textContent = '', 4000);
+  } catch { msg.textContent = 'Verbindungsfehler'; msg.style.color = 'var(--offline)'; }
+}
+
+// Auto-refresh game list (slower since we have socket now)
+setInterval(loadGames, 30000);
+</script>
+</body>
+</html>

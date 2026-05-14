@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>SNAPHUNT 2.0 — Prototyp</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{--bg:#0a0a0f;--bg-card:rgba(18,18,26,0.88);--text:#e8e8ed;--text-muted:rgba(255,255,255,0.35);--hunter:#ff2d55;--hunted:#00e599;--cyan:#00d4ff;--yellow:#ffb800;--purple:#a855f7;--border:rgba(255,255,255,0.08);--radius:10px;--mono:'JetBrains Mono','SF Mono',monospace;--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px)}
+  html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--mono);-webkit-user-select:none;user-select:none;touch-action:manipulation}
+  #map{position:absolute;inset:0;z-index:0}
+  .hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+  .hud>*{pointer-events:auto}
+  .hud-top{position:absolute;top:calc(8px + var(--safe-top));left:8px;right:8px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  .view-toggle{display:flex;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;overflow:hidden;backdrop-filter:blur(16px);flex-shrink:0}
+  .view-btn{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:1.5px;padding:8px 12px;color:var(--text-muted);background:transparent;border:none;cursor:pointer;transition:all 0.2s}
+  .view-btn.active{color:var(--cyan);background:rgba(0,212,255,0.1);text-shadow:0 0 12px rgba(0,212,255,0.4)}
+  .vt-sep{width:1px;background:var(--border);margin:4px 0}
+  .hud-timer{position:absolute;top:calc(8px + var(--safe-top));left:50%;transform:translateX(-50%);background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:8px 16px;text-align:center;backdrop-filter:blur(16px)}
+  .timer-value{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:2px}
+  .timer-label{font-size:8px;font-weight:600;letter-spacing:3px;color:var(--text-muted);margin-top:1px}
+  .hud-hp{background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:8px 14px;text-align:center;backdrop-filter:blur(16px);flex-shrink:0}
+  .hp-value{font-size:18px;font-weight:800}
+  .hp-label{font-size:8px;font-weight:600;letter-spacing:2px;color:var(--text-muted);margin-top:1px}
+  .hp-bar{width:100%;height:3px;background:rgba(255,255,255,0.06);border-radius:2px;margin-top:6px;overflow:hidden}
+  .hp-fill{height:100%;width:78%;background:linear-gradient(90deg,var(--hunted),var(--cyan));border-radius:2px}
+  .hud-compass{position:absolute;top:calc(60px + var(--safe-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;font-size:10px;font-weight:600;letter-spacing:1px;color:var(--text-muted);opacity:0;transition:opacity 0.3s}
+  .hud-compass.visible{opacity:1}
+  .compass-arrow{display:inline-block;transition:transform 0.15s ease-out}
+  .hud-bottom{position:absolute;bottom:calc(12px + var(--safe-bottom));left:12px;right:12px;display:flex;gap:10px;justify-content:center}
+  .action-btn{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:2px;padding:14px 24px;border-radius:var(--radius);border:1.5px solid;cursor:pointer;display:flex;align-items:center;gap:8px;transition:all 0.15s;backdrop-filter:blur(16px)}
+  .action-btn:active{transform:scale(0.95)}
+  .btn-foto{background:rgba(0,229,153,0.08);border-color:rgba(0,229,153,0.3);color:var(--hunted)}
+  .btn-ping{background:rgba(0,212,255,0.08);border-color:rgba(0,212,255,0.3);color:var(--cyan)}
+  .btn-capture{background:rgba(255,45,85,0.08);border-color:rgba(255,45,85,0.3);color:var(--hunter)}
+  .hud-debug{position:absolute;bottom:calc(70px + var(--safe-bottom));left:12px;font-size:9px;color:var(--text-muted);line-height:1.6;background:rgba(10,10,15,0.75);padding:6px 10px;border-radius:6px;border:1px solid var(--border);backdrop-filter:blur(8px);max-width:200px}
+  .hud-legend{position:absolute;top:calc(90px + var(--safe-top));right:8px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:10px 12px;backdrop-filter:blur(16px);font-size:9px;line-height:2.2}
+  .legend-row{display:flex;align-items:center;gap:6px}
+  .legend-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;border:1.5px solid rgba(255,255,255,0.5)}
+  .mode-flash{position:fixed;inset:0;background:radial-gradient(circle at center,rgba(0,212,255,0.15),transparent 70%);z-index:5;opacity:0;animation:flash 0.6s ease-out forwards;pointer-events:none}
+  @keyframes flash{0%{opacity:1}100%{opacity:0}}
+  .maplibregl-ctrl-bottom-left,.maplibregl-ctrl-bottom-right{display:none!important}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="hud">
+  <div class="hud-top">
+    <div class="view-toggle">
+      <button class="view-btn" id="btn-2d" onclick="setMode('2d')">2D</button>
+      <button class="view-btn active" id="btn-3d" onclick="setMode('3d')">3D</button>
+      <div class="vt-sep"></div>
+      <button class="view-btn active" id="btn-dark" onclick="setTheme('dark')">&#9790;</button>
+      <button class="view-btn" id="btn-light" onclick="setTheme('light')">&#9788;</button>
+    </div>
+    <div class="hud-hp"><div class="hp-value">78</div><div class="hp-label">HP</div><div class="hp-bar"><div class="hp-fill"></div></div></div>
+  </div>
+  <div class="hud-timer"><div class="timer-value" id="timer">12:34</div><div class="timer-label">VERBLEIBEND</div></div>
+  <div class="hud-compass" id="compass"><span class="compass-arrow" id="compass-arrow">&#9650;</span><span id="compass-deg">---</span></div>
+  <div class="hud-legend">
+    <div class="legend-row"><div class="legend-dot" style="background:#00d4ff;"></div> Du (+ Sichtfeld)</div>
+    <div class="legend-row"><div class="legend-dot" style="background:#00e599;"></div> Teammate</div>
+    <div class="legend-row"><div class="legend-dot" style="background:#ff2d55;"></div> Gegner</div>
+  </div>
+  <div class="hud-debug" id="debug">GPS: warten...</div>
+  <div class="hud-bottom">
+    <button class="action-btn btn-ping" onclick="firePing()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>PING</button>
+    <button class="action-btn btn-capture" onclick="fireCatchPulse()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>FANG</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// ALL map elements as native GL layers — no HTML markers
+// ═══════════════════════════════════════════════════════
+
+let map, mode = '3d', heading = 0, smoothHeading = 0;
+let userLat = null, userLng = null;
+let layersBuilt = false;
+let currentTheme = 'dark';
+let enemyCoords = []; // stored for hit-detection
+let allPlayerCoords = []; // enemies + teammates for ping reveal
+const ZONE_RADIUS = 300; // meters
+const STYLES = {
+  dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+  light: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
+};
+
+map = new maplibregl.Map({
+  container: 'map', style: STYLES.dark,
+  center: [15.6, 48.41], zoom: 17, pitch: 55, bearing: 0,
+  antialias: true, maxPitch: 70, minZoom: 14, maxZoom: 19,
+  attributionControl: false,
+});
+map.doubleClickZoom.disable();
+map.dragPan.disable(); map.scrollZoom.disable(); map.touchZoomRotate.disable(); map.touchPitch.disable();
+
+// ═══════════ HELPERS ═══════════
+function projectPoint(lat, lng, distM, bearingDeg) {
+  const R = 6371000, d = distM / R, brng = bearingDeg * Math.PI / 180;
+  const lat1 = lat * Math.PI / 180, lng1 = lng * Math.PI / 180;
+  const lat2 = Math.asin(Math.sin(lat1)*Math.cos(d) + Math.cos(lat1)*Math.sin(d)*Math.cos(brng));
+  const lng2 = lng1 + Math.atan2(Math.sin(brng)*Math.sin(d)*Math.cos(lat1), Math.cos(d)-Math.sin(lat1)*Math.sin(lat2));
+  return [lng2 * 180/Math.PI, lat2 * 180/Math.PI];
+}
+
+function makeCircleCoords(cLng, cLat, radiusM, steps) {
+  const coords = [];
+  for (let i = 0; i <= steps; i++) {
+    const bearing = (i / steps) * 360;
+    coords.push(projectPoint(cLat, cLng, radiusM, bearing));
+  }
+  return coords;
+}
+
+function makeConeCoords(lng, lat, bearingDeg, radiusM, angleDeg) {
+  const steps = 24, half = angleDeg / 2, coords = [[lng, lat]];
+  for (let i = 0; i <= steps; i++) {
+    const a = bearingDeg - half + (angleDeg * i / steps);
+    coords.push(projectPoint(lat, lng, radiusM, a));
+  }
+  coords.push([lng, lat]);
+  return coords;
+}
+
+// ═══════════ DATA ═══════════
+// All positions stored relative to user, computed once GPS arrives
+let dataOrigin = null; // { lng, lat }
+
+function buildFeatures(oLng, oLat) {
+  // Teammates (3 hunted)
+  const teammates = [
+    projectPoint(oLat, oLng, 90, 35),
+    projectPoint(oLat, oLng, 130, 200),
+    projectPoint(oLat, oLng, 70, 310),
+  ].map(c => ({ type:'Feature', geometry:{ type:'Point', coordinates:c }, properties:{ role:'hunted' }}));
+
+  // Enemies — 3 in catch range, 2 far
+  const enemyPositions = [
+    projectPoint(oLat, oLng, 35, 30),    // 35m northeast
+    projectPoint(oLat, oLng, 45, 160),   // 45m south-southeast
+    projectPoint(oLat, oLng, 40, 280),   // 40m west
+    projectPoint(oLat, oLng, 160, 120),  // far
+    projectPoint(oLat, oLng, 200, 260),  // far
+  ];
+  enemyCoords = enemyPositions.map(c => ({ lng: c[0], lat: c[1] }));
+  const enemies = enemyPositions.map(c => ({ type:'Feature', geometry:{ type:'Point', coordinates:c }, properties:{ role:'hunter' }}));
+
+  // Store all player positions for ping reveal
+  allPlayerCoords = [
+    ...enemyPositions.map(c => ({ lng:c[0], lat:c[1], role:'hunter' })),
+    { lng: projectPoint(oLat, oLng, 90, 35)[0], lat: projectPoint(oLat, oLng, 90, 35)[1], role:'hunted' },
+    { lng: projectPoint(oLat, oLng, 130, 200)[0], lat: projectPoint(oLat, oLng, 130, 200)[1], role:'hunted' },
+    { lng: projectPoint(oLat, oLng, 70, 310)[0], lat: projectPoint(oLat, oLng, 70, 310)[1], role:'hunted' },
+  ];
+
+  return { teammates, enemies };
+}
+
+// ═══════════ BUILD GL LAYERS ═══════════
+function buildAllLayers() {
+  if (!dataOrigin || layersBuilt) return;
+  console.log('[proto] Building GL layers...');
+  const d = buildFeatures(dataOrigin.lng, dataOrigin.lat);
+
+  // Detect available font from the style
+  const glyphs = map.getStyle()?.glyphs || '';
+  // Carto styles use "Noto Sans ..." fonts, MapTiler uses "Open Sans ..."
+  const boldFont = glyphs.includes('cartodb') ? 'Noto Sans Bold' : 'Open Sans Bold';
+  console.log('[proto] Using font:', boldFont);
+
+  try {
+  // ── Zone (300m) ──
+  const zoneCoords = makeCircleCoords(dataOrigin.lng, dataOrigin.lat, 300, 64);
+  map.addSource('zone', { type:'geojson', data:{ type:'Feature', geometry:{ type:'Polygon', coordinates:[zoneCoords] }}});
+  const world = [[-180,-85],[180,-85],[180,85],[-180,85],[-180,-85]];
+  map.addSource('zone-mask', { type:'geojson', data:{ type:'Feature', geometry:{ type:'Polygon', coordinates:[world, zoneCoords] }}});
+  map.addLayer({ id:'zone-mask', type:'fill', source:'zone-mask', paint:{ 'fill-color':'#000', 'fill-opacity':0.45 }});
+  map.addLayer({ id:'zone-glow', type:'line', source:'zone', paint:{ 'line-color':'#ff2d55', 'line-width':12, 'line-blur':10, 'line-opacity':0.15 }});
+  map.addLayer({ id:'zone-border', type:'line', source:'zone', paint:{ 'line-color':'#ff2d55', 'line-width':2.5, 'line-dasharray':[4,3], 'line-opacity':0.6 }});
+
+  // ── View cone ──
+  map.addSource('cone', { type:'geojson', data:{ type:'Feature', geometry:{ type:'Polygon', coordinates:[makeConeCoords(dataOrigin.lng, dataOrigin.lat, 0, 80, 60)] }}});
+  map.addLayer({ id:'cone-fill', type:'fill', source:'cone', paint:{ 'fill-color':'#00d4ff', 'fill-opacity':0.12 }});
+  map.addLayer({ id:'cone-line', type:'line', source:'cone', paint:{ 'line-color':'#00d4ff', 'line-width':1.5, 'line-opacity':0.35 }});
+
+  // ── Self position ──
+  map.addSource('self', { type:'geojson', data:{ type:'Feature', geometry:{ type:'Point', coordinates:[dataOrigin.lng, dataOrigin.lat] }}});
+  map.addLayer({ id:'self-glow', type:'circle', source:'self', paint:{ 'circle-radius':18, 'circle-color':'#00d4ff', 'circle-opacity':0.12, 'circle-blur':1 }});
+  map.addLayer({ id:'self-ring', type:'circle', source:'self', paint:{ 'circle-radius':12, 'circle-color':'transparent', 'circle-stroke-width':1.5, 'circle-stroke-color':'#00d4ff', 'circle-stroke-opacity':0.4 }});
+  map.addLayer({ id:'self-dot', type:'circle', source:'self', paint:{ 'circle-radius':7, 'circle-color':'#00d4ff', 'circle-stroke-width':2.5, 'circle-stroke-color':'#ffffff' }});
+
+  // ── Teammates ──
+  map.addSource('teammates', { type:'geojson', data:{ type:'FeatureCollection', features:d.teammates }});
+  map.addLayer({ id:'tm-glow', type:'circle', source:'teammates', paint:{ 'circle-radius':10, 'circle-color':'#00e599', 'circle-opacity':0.15, 'circle-blur':1 }});
+  map.addLayer({ id:'tm-dot', type:'circle', source:'teammates', paint:{ 'circle-radius':5, 'circle-color':'#00e599', 'circle-stroke-width':2, 'circle-stroke-color':'rgba(255,255,255,0.7)' }});
+
+  // ── Enemies ──
+  map.addSource('enemies', { type:'geojson', data:{ type:'FeatureCollection', features:d.enemies }});
+  map.addLayer({ id:'en-ring2', type:'circle', source:'enemies', paint:{ 'circle-radius':20, 'circle-color':'transparent', 'circle-stroke-width':2, 'circle-stroke-color':'#ff2d55', 'circle-stroke-opacity':0.2 }});
+  map.addLayer({ id:'en-ring1', type:'circle', source:'enemies', paint:{ 'circle-radius':13, 'circle-color':'transparent', 'circle-stroke-width':1.5, 'circle-stroke-color':'#ff2d55', 'circle-stroke-opacity':0.4 }});
+  map.addLayer({ id:'en-dot', type:'circle', source:'enemies', paint:{ 'circle-radius':5, 'circle-color':'#ff2d55', 'circle-stroke-width':2, 'circle-stroke-color':'#ffffff' }});
+
+  console.log('[proto] All layers built successfully');
+  } catch (err) {
+    console.error('[proto] Layer build error:', err);
+  }
+  layersBuilt = true;
+}
+
+// ═══════════ GPS ═══════════
+if (navigator.geolocation) {
+  navigator.geolocation.watchPosition(pos => {
+    userLat = pos.coords.latitude;
+    userLng = pos.coords.longitude;
+    if (!dataOrigin) {
+      dataOrigin = { lng: userLng, lat: userLat };
+      map.jumpTo({ center: [userLng, userLat] });
+      console.log('[proto] GPS fix, map.loaded():', map.loaded(), 'isStyleLoaded:', map.isStyleLoaded());
+      if (map.isStyleLoaded()) buildAllLayers();
+      else map.once('style.load', buildAllLayers);
+    }
+    // Update self position
+    if (layersBuilt) {
+      map.getSource('self')?.setData({ type:'Feature', geometry:{ type:'Point', coordinates:[userLng, userLat] }});
+    }
+    if (mode === '3d') map.easeTo({ center:[userLng, userLat], duration:800 });
+  }, err => {
+    document.getElementById('debug').innerHTML = `GPS: ${err.message}`;
+  }, { enableHighAccuracy:true, maximumAge:3000, timeout:10000 });
+}
+
+// ═══════════ COMPASS ═══════════
+function onAbsoluteOrientation(e) { if (e.alpha != null) heading = (360 - e.alpha) % 360; }
+function onDeviceOrientation(e) {
+  if (e.webkitCompassHeading != null) heading = e.webkitCompassHeading;
+  else if (e.alpha != null) heading = (360 - e.alpha) % 360;
+}
+
+function lerpAngle(from, to, t) {
+  return (from + (((to - from + 540) % 360) - 180) * t + 360) % 360;
+}
+
+// Single rAF loop — drives bearing + cone updates
+(function tick() {
+  smoothHeading = lerpAngle(smoothHeading, heading, 0.12);
+  if (mode === '3d' && map) map.setBearing(smoothHeading);
+
+  // Update cone geometry
+  if (layersBuilt && userLat) {
+    const coords = makeConeCoords(userLng, userLat, smoothHeading, 80, 60);
+    try { map.getSource('cone')?.setData({ type:'Feature', geometry:{ type:'Polygon', coordinates:[coords] }}); } catch {}
+  }
+
+  document.getElementById('compass').classList.toggle('visible', mode === '3d');
+  document.getElementById('compass-deg').textContent = Math.round(smoothHeading) + '°';
+  document.getElementById('compass-arrow').style.transform = `rotate(${-smoothHeading}deg)`;
+  requestAnimationFrame(tick);
+})();
+
+(async () => {
+  const DOE = DeviceOrientationEvent;
+  if (typeof DOE.requestPermission === 'function') {
+    document.addEventListener('click', async function f() {
+      try { if ((await DOE.requestPermission()) === 'granted') window.addEventListener('deviceorientation', onDeviceOrientation, true); } catch {}
+      document.removeEventListener('click', f);
+    }, { once:true });
+  } else if ('ondeviceorientationabsolute' in window) {
+    window.addEventListener('deviceorientationabsolute', onAbsoluteOrientation, true);
+  } else {
+    window.addEventListener('deviceorientation', onDeviceOrientation, true);
+  }
+})();
+
+// ═══════════ MODE + THEME ═══════════
+function setMode(m) {
+  mode = m;
+  document.getElementById('btn-2d').classList.toggle('active', m === '2d');
+  document.getElementById('btn-3d').classList.toggle('active', m === '3d');
+  const fl = document.createElement('div'); fl.className = 'mode-flash'; document.body.appendChild(fl); setTimeout(() => fl.remove(), 700);
+  if (m === '3d') {
+    smoothHeading = heading; map.stop();
+    map.jumpTo({ pitch:55, bearing:heading, zoom:17, ...(userLat ? { center:[userLng, userLat] } : {}) });
+    map.dragPan.disable(); map.scrollZoom.disable(); map.touchZoomRotate.disable(); map.touchPitch.disable();
+  } else {
+    map.stop(); map.jumpTo({ pitch:0, bearing:0 });
+    map.dragPan.enable(); map.scrollZoom.enable(); map.touchZoomRotate.enable(); map.touchPitch.enable();
+  }
+}
+
+function setTheme(t) {
+  currentTheme = t;
+  document.getElementById('btn-dark').classList.toggle('active', t === 'dark');
+  document.getElementById('btn-light').classList.toggle('active', t === 'light');
+  const c = map.getCenter(), z = map.getZoom(), p = map.getPitch(), b = map.getBearing();
+  map.setStyle(STYLES[t]);
+  map.once('style.load', () => {
+    map.jumpTo({ center:c, zoom:z, pitch:p, bearing:b });
+    // Rebuild all GL layers (style change wipes everything)
+    layersBuilt = false;
+    if (dataOrigin) buildAllLayers();
+  });
+}
+
+// ═══════════ POINT IN POLYGON ═══════════
+function pointInPolygon(px, py, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+    if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
+// ═══════════ HIT FEEDBACK ═══════════
+let hitSourceAdded = false;
+const hitTimers = [];
+
+function showHit(lng, lat) {
+  if (!hitSourceAdded) {
+    try {
+      map.addSource('hit-markers', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'hit-ring', type: 'circle', source: 'hit-markers', paint: { 'circle-radius': 22, 'circle-color': 'transparent', 'circle-stroke-width': 3, 'circle-stroke-color': '#ff2d55', 'circle-stroke-opacity': 0.8 } });
+      map.addLayer({ id: 'hit-glow', type: 'circle', source: 'hit-markers', paint: { 'circle-radius': 30, 'circle-color': '#ff2d55', 'circle-opacity': 0.2, 'circle-blur': 1 } });
+      // Label
+      const boldFont = (map.getStyle()?.glyphs || '').includes('cartodb') ? 'Noto Sans Bold' : 'Open Sans Bold';
+      map.addLayer({ id: 'hit-label', type: 'symbol', source: 'hit-markers', layout: { 'text-field': 'GETROFFEN!', 'text-size': 11, 'text-offset': [0, -2.5], 'text-font': [boldFont] }, paint: { 'text-color': '#ff2d55', 'text-halo-color': 'rgba(0,0,0,0.9)', 'text-halo-width': 2 } });
+      hitSourceAdded = true;
+    } catch (e) { console.error('[hit]', e); }
+  }
+  // Show hit marker
+  const feature = { type: 'Feature', geometry: { type: 'Point', coordinates: [lng, lat] }, properties: {} };
+  map.getSource('hit-markers')?.setData({ type: 'FeatureCollection', features: [feature] });
+  if (navigator.vibrate) navigator.vibrate([100, 50, 200]);
+  // Clear after 2s
+  clearTimeout(hitTimers[0]);
+  hitTimers[0] = setTimeout(() => {
+    map.getSource('hit-markers')?.setData({ type: 'FeatureCollection', features: [] });
+  }, 2000);
+}
+
+// ═══════════ CATCH PULSE + HIT DETECTION ═══════════
+let catchPulseActive = false;
+let catchSourceAdded = false;
+
+function fireCatchPulse() {
+  if (!userLat || catchPulseActive) return;
+  catchPulseActive = true;
+  if (navigator.vibrate) navigator.vibrate([30, 20, 60]);
+
+  const fireHeading = smoothHeading;
+  const fireLng = userLng, fireLat = userLat;
+  const maxDist = 60, duration = 600, coneAngle = 40;
+  let hitDetected = false;
+
+  if (!catchSourceAdded) {
+    try {
+      map.addSource('catch-pulse', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'catch-pulse-glow', type: 'line', source: 'catch-pulse', paint: { 'line-color': '#ff2d55', 'line-width': 10, 'line-blur': 8, 'line-opacity': 0.3 } });
+      map.addLayer({ id: 'catch-pulse-fill', type: 'fill', source: 'catch-pulse', paint: { 'fill-color': '#ff2d55', 'fill-opacity': 0.4 } });
+      map.addLayer({ id: 'catch-pulse-line', type: 'line', source: 'catch-pulse', paint: { 'line-color': '#ff2d55', 'line-width': 2.5, 'line-opacity': 0.7 } });
+      catchSourceAdded = true;
+    } catch (e) { console.error('[catch]', e); catchPulseActive = false; return; }
+  }
+
+  const start = performance.now();
+  function animate(now) {
+    const t = Math.min((now - start) / duration, 1);
+    const ease = 1 - Math.pow(1 - t, 3);
+    const currentDist = ease * maxDist;
+    const innerDist = Math.max(0, currentDist - 15);
+    const opacity = 1 - t;
+
+    const steps = 20, halfAngle = coneAngle / 2;
+    const outerCoords = [], innerCoords = [];
+    for (let i = 0; i <= steps; i++) {
+      const a = fireHeading - halfAngle + (coneAngle * i / steps);
+      outerCoords.push(projectPoint(fireLat, fireLng, currentDist, a));
+      innerCoords.push(projectPoint(fireLat, fireLng, innerDist, a));
+    }
+    const ring = [...outerCoords, ...innerCoords.reverse(), outerCoords[0]];
+
+    // Hit detection: check every enemy against the pulse polygon
+    if (!hitDetected) {
+      for (const enemy of enemyCoords) {
+        if (pointInPolygon(enemy.lng, enemy.lat, ring)) {
+          hitDetected = true;
+          showHit(enemy.lng, enemy.lat);
+          console.log('[catch] HIT at', enemy.lng.toFixed(5), enemy.lat.toFixed(5));
+          break;
+        }
+      }
+    }
+
+    map.getSource('catch-pulse')?.setData({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] } });
+    map.setPaintProperty('catch-pulse-fill', 'fill-opacity', (hitDetected ? 0.5 : 0.35) * opacity);
+    map.setPaintProperty('catch-pulse-line', 'line-opacity', 0.8 * opacity);
+    map.setPaintProperty('catch-pulse-glow', 'line-opacity', 0.4 * opacity);
+
+    if (t < 1) {
+      requestAnimationFrame(animate);
+    } else {
+      map.getSource('catch-pulse')?.setData({ type: 'FeatureCollection', features: [] });
+      catchPulseActive = false;
+    }
+  }
+  requestAnimationFrame(animate);
+}
+
+// ═══════════ PING — SONAR SWEEP ═══════════
+let pingActive = false;
+let pingSourceAdded = false;
+let pingRevealSourceAdded = false;
+
+function firePing() {
+  if (!userLat || pingActive) return;
+  pingActive = true;
+
+  // Play sonar sound
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1500, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(800, ctx.currentTime + 0.15);
+    gain.gain.setValueAtTime(0.4, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 1.2);
+    osc.start(ctx.currentTime); osc.stop(ctx.currentTime + 1.2);
+    osc.onended = () => ctx.close();
+  } catch {}
+
+  if (navigator.vibrate) navigator.vibrate([50, 30, 50, 30, 100]);
+
+  // Switch to 2D for the ping overview
+  const wasMode = mode;
+  if (mode === '3d') {
+    mode = '2d';
+    document.getElementById('btn-2d').classList.add('active');
+    document.getElementById('btn-3d').classList.remove('active');
+    map.stop();
+    // Zoom out to show entire zone, flat view
+    map.easeTo({ pitch: 0, bearing: 0, zoom: 15.5, center: [userLng, userLat], duration: 500 });
+    map.dragPan.disable(); map.scrollZoom.disable(); map.touchZoomRotate.disable(); map.touchPitch.disable();
+  }
+
+  const pingLng = userLng, pingLat = userLat;
+  const maxRadius = ZONE_RADIUS; // sweep to zone edge
+  const duration = 2500; // ms
+  const revealDuration = 5000; // how long revealed dots stay
+
+  // Ping sweep ring source
+  if (!pingSourceAdded) {
+    try {
+      map.addSource('ping-sweep', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'ping-sweep-line', type: 'line', source: 'ping-sweep', paint: { 'line-color': '#00d4ff', 'line-width': 3, 'line-opacity': 0.8 } });
+      map.addLayer({ id: 'ping-sweep-glow', type: 'line', source: 'ping-sweep', paint: { 'line-color': '#00d4ff', 'line-width': 14, 'line-blur': 10, 'line-opacity': 0.25 } }, 'ping-sweep-line');
+      map.addLayer({ id: 'ping-sweep-fill', type: 'fill', source: 'ping-sweep', paint: { 'fill-color': '#00d4ff', 'fill-opacity': 0.04 } }, 'ping-sweep-glow');
+      pingSourceAdded = true;
+    } catch (e) { console.error('[ping]', e); }
+  }
+
+  // Reveal markers source
+  if (!pingRevealSourceAdded) {
+    try {
+      const boldFont = (map.getStyle()?.glyphs || '').includes('cartodb') ? 'Noto Sans Bold' : 'Open Sans Bold';
+      map.addSource('ping-reveal', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'ping-reveal-glow', type: 'circle', source: 'ping-reveal', paint: { 'circle-radius': 18, 'circle-color': ['get', 'color'], 'circle-opacity': 0.2, 'circle-blur': 1 } });
+      map.addLayer({ id: 'ping-reveal-ring', type: 'circle', source: 'ping-reveal', paint: { 'circle-radius': 12, 'circle-color': 'transparent', 'circle-stroke-width': 2, 'circle-stroke-color': ['get', 'color'], 'circle-stroke-opacity': 0.6 } });
+      map.addLayer({ id: 'ping-reveal-dot', type: 'circle', source: 'ping-reveal', paint: { 'circle-radius': 5, 'circle-color': ['get', 'color'], 'circle-stroke-width': 2, 'circle-stroke-color': '#ffffff' } });
+      map.addLayer({ id: 'ping-reveal-label', type: 'symbol', source: 'ping-reveal', layout: { 'text-field': ['get', 'label'], 'text-size': 10, 'text-offset': [0, -2], 'text-font': [boldFont] }, paint: { 'text-color': ['get', 'color'], 'text-halo-color': 'rgba(0,0,0,0.9)', 'text-halo-width': 2 } });
+      pingRevealSourceAdded = true;
+    } catch (e) { console.error('[ping-reveal]', e); }
+  }
+
+  const revealedFeatures = [];
+  const revealedSet = new Set();
+  const start = performance.now();
+
+  function distBetween(lng1, lat1, lng2, lat2) {
+    const R = 6371000, dLat = (lat2-lat1)*Math.PI/180, dLng = (lng2-lng1)*Math.PI/180;
+    const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+
+  function animatePing(now) {
+    const t = Math.min((now - start) / duration, 1);
+    const ease = 1 - Math.pow(1 - t, 2); // ease out quad
+    const currentRadius = ease * maxRadius;
+    const opacity = Math.max(0, 1 - t * 0.6);
+
+    // Sweep ring
+    const ringCoords = makeCircleCoords(pingLng, pingLat, currentRadius, 48);
+    map.getSource('ping-sweep')?.setData({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ringCoords] } });
+    map.setPaintProperty('ping-sweep-line', 'line-opacity', 0.8 * opacity);
+    map.setPaintProperty('ping-sweep-glow', 'line-opacity', 0.25 * opacity);
+    map.setPaintProperty('ping-sweep-fill', 'fill-opacity', 0.04 * opacity);
+
+    // Check if sweep has passed any players
+    for (let i = 0; i < allPlayerCoords.length; i++) {
+      if (revealedSet.has(i)) continue;
+      const p = allPlayerCoords[i];
+      const dist = distBetween(pingLng, pingLat, p.lng, p.lat);
+      if (dist <= currentRadius) {
+        revealedSet.add(i);
+        const color = p.role === 'hunter' ? '#ff2d55' : '#00e599';
+        const label = p.role === 'hunter' ? 'HUNTER' : 'HUNTED';
+        revealedFeatures.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: { color, label } });
+        map.getSource('ping-reveal')?.setData({ type: 'FeatureCollection', features: revealedFeatures });
+        if (navigator.vibrate) navigator.vibrate(30);
+      }
+    }
+
+    if (t < 1) {
+      requestAnimationFrame(animatePing);
+    } else {
+      // Sweep done — clear sweep ring
+      map.getSource('ping-sweep')?.setData({ type: 'FeatureCollection', features: [] });
+
+      // Keep revealed markers for a few seconds, then fade and return to 3D
+      setTimeout(() => {
+        map.getSource('ping-reveal')?.setData({ type: 'FeatureCollection', features: [] });
+        // Return to previous mode
+        if (wasMode === '3d') {
+          setMode('3d');
+        } else {
+          map.dragPan.enable(); map.scrollZoom.enable(); map.touchZoomRotate.enable(); map.touchPitch.enable();
+        }
+        pingActive = false;
+      }, revealDuration);
+    }
+  }
+  // Small delay so the camera transition settles
+  setTimeout(() => requestAnimationFrame(animatePing), 550);
+}
+
+// Timer
+let ft = 754;
+setInterval(() => { ft = Math.max(0, ft-1); document.getElementById('timer').textContent = `${Math.floor(ft/60)}:${(ft%60).toString().padStart(2,'0')}`; }, 1000);
+
+// Debug
+setInterval(() => {
+  document.getElementById('debug').innerHTML = `GPS: ${userLat ? userLat.toFixed(5)+', '+userLng.toFixed(5) : 'warten...'}<br>Heading: ${Math.round(heading)}°<br>Mode: ${mode.toUpperCase()} · Pitch: ${Math.round(map.getPitch())}°`;
+}, 500);
+</script>
+</body>
+</html>

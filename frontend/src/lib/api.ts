@@ -6,9 +6,9 @@ async function request<T>(method: string, path: string, body?: any): Promise<T> 
     credentials: 'include',
     headers: {},
   };
-  if (body) {
+  if (method !== 'GET') {
     (opts.headers as Record<string, string>)['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body);
+    opts.body = JSON.stringify(body ?? {});
   }
   const res = await fetch(`${BASE}${path}`, opts);
   const data = await res.json();
@@ -34,7 +34,12 @@ export const api = {
   // Players
   getPlayer: () => request<any>('GET', '/api/players/me'),
   setReady: () => request<any>('PATCH', '/api/players/me/ready'),
+  forceStart: () => request<any>('POST', '/api/players/force-start'),
   getGameState: () => request<any>('GET', '/api/players/game-state'),
+  rerollStart: () => request<any>('POST', '/api/players/reroll-start'),
+
+  // Results
+  getResults: (id: string) => request<any>('GET', `/api/games/${id}/results`),
 
   // Photos
   getPhotos: () => request<any>('GET', '/api/photos'),

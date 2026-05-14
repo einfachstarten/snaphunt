@@ -16,12 +16,18 @@ CREATE TABLE games (
     area_center     GEOMETRY(Point, 4326),
     area_radius_m   INTEGER,
 
+    -- Shrinking zone (Fortnite-style). current_zone is the authoritative zone for
+    -- the damage check; equals play_area unless zone_shrink_enabled.
+    zone_shrink_enabled BOOLEAN NOT NULL DEFAULT false,
+    zone_shrink_center  GEOMETRY(Point, 4326),
+    current_zone        GEOMETRY(Polygon, 4326),
+
     round_duration_s    INTEGER NOT NULL DEFAULT 1800,
     photo_interval_s    INTEGER NOT NULL DEFAULT 120,
     photo_window_s      INTEGER NOT NULL DEFAULT 30,
     max_hunters         INTEGER NOT NULL DEFAULT 4,
     max_hunted          INTEGER NOT NULL DEFAULT 2,
-    zone_damage_per_s   REAL NOT NULL DEFAULT 2.0,
+    zone_damage_per_s   REAL NOT NULL DEFAULT 1.0,
     ping_count          INTEGER NOT NULL DEFAULT 1,
 
     created_by      UUID,
@@ -47,6 +53,11 @@ CREATE TABLE players (
     is_master       BOOLEAN NOT NULL DEFAULT false,
     session_token   VARCHAR(64) NOT NULL UNIQUE,
 
+    status          VARCHAR(20) NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active','disconnected','left','eliminated')),
+    is_online       BOOLEAN NOT NULL DEFAULT false,
+    left_at         TIMESTAMPTZ,
+
     hp              REAL NOT NULL DEFAULT 100.0,
     is_captured     BOOLEAN NOT NULL DEFAULT false,
     is_ready        BOOLEAN NOT NULL DEFAULT false,
@@ -64,6 +75,7 @@ CREATE TABLE players (
 CREATE INDEX idx_players_game ON players(game_id);
 CREATE INDEX idx_players_session ON players(session_token);
 CREATE INDEX idx_players_role ON players(game_id, role);
+CREATE INDEX idx_players_status ON players(game_id, status);
 CREATE INDEX idx_players_position ON players USING GIST(current_position);
 
 -- ============================================================
@@ -89,7 +101,7 @@ CREATE INDEX idx_photo_rounds_game ON photo_rounds(game_id, round_number);
 CREATE TABLE photos (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     round_id        UUID NOT NULL REFERENCES photo_rounds(id) ON DELETE CASCADE,
-    player_id       UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    player_id       UUID REFERENCES players(id) ON DELETE SET NULL,
 
     file_path       VARCHAR(500) NOT NULL,
     thumb_path      VARCHAR(500),
@@ -112,7 +124,7 @@ CREATE INDEX idx_photos_player ON photos(player_id);
 CREATE TABLE photo_misses (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     round_id        UUID NOT NULL REFERENCES photo_rounds(id) ON DELETE CASCADE,
-    player_id       UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    player_id       UUID REFERENCES players(id) ON DELETE SET NULL,
 
     revealed_position GEOMETRY(Point, 4326) NOT NULL,
     reveal_until    TIMESTAMPTZ NOT NULL,
@@ -128,7 +140,7 @@ CREATE TABLE photo_misses (
 CREATE TABLE ping_events (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     game_id         UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
-    hunter_id       UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    hunter_id       UUID REFERENCES players(id) ON DELETE SET NULL,
 
     positions       JSONB NOT NULL,
 
@@ -143,8 +155,8 @@ CREATE INDEX idx_ping_events_game ON ping_events(game_id);
 CREATE TABLE captures (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     game_id         UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
-    hunter_id       UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-    hunted_id       UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    hunter_id       UUID REFERENCES players(id) ON DELETE SET NULL,
+    hunted_id       UUID REFERENCES players(id) ON DELETE SET NULL,
 
     hunter_confirmed  BOOLEAN NOT NULL DEFAULT false,
     hunted_confirmed  BOOLEAN NOT NULL DEFAULT false,
@@ -162,7 +174,7 @@ CREATE INDEX idx_captures_hunted ON captures(hunted_id);
 -- ============================================================
 CREATE TABLE location_log (
     id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    player_id       UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    player_id       UUID REFERENCES players(id) ON DELETE SET NULL,
     position        GEOMETRY(Point, 4326) NOT NULL,
     recorded_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
