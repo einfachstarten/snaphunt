@@ -1122,6 +1122,7 @@ let playerMarkers = {};
 let playerLabels = {};
 let trackLines = {};
 let areaLayer = null;
+let zoneLayer = null; // shrinking zone (current_zone), driven by admin:heartbeat
 let games = [];
 let photoRoundsData = [];
 let showTracks = true;
@@ -1286,6 +1287,7 @@ async function selectGame(gameId) {
   playerLabels = {};
   trackLines = {};
   if (areaLayer) { map.removeLayer(areaLayer); areaLayer = null; }
+  if (zoneLayer) { map.removeLayer(zoneLayer); zoneLayer = null; }
 
   // Disconnect old socket + polling
   if (socket) { socket.disconnect(); socket = null; }
@@ -1777,6 +1779,31 @@ function renderMap(data) {
   }
 }
 
+// Shrinking zone — driven live by admin:heartbeat (data.zone + data.zone_phase)
+function renderShrinkZone(geojson, phase) {
+  if (!map) return;
+  if (zoneLayer) { map.removeLayer(zoneLayer); zoneLayer = null; }
+  if (!geojson) return;
+  const shrinking = phase && phase.state === 'shrinking';
+  zoneLayer = L.geoJSON(geojson, {
+    style: {
+      color: shrinking ? '#ff1a3a' : '#ff6b4a',
+      weight: shrinking ? 3 : 2,
+      fillColor: '#ff3a5a', fillOpacity: 0.06, dashArray: '4 4',
+    },
+  }).addTo(map);
+  if (phase) {
+    let label;
+    if (phase.state === 'done') label = 'ZONE final';
+    else if (phase.state === 'shrinking') label = `ZONE Phase ${phase.phase} · SCHRUMPFT`;
+    else {
+      const s = phase.next_shrink_in_s || 0;
+      label = `ZONE Phase ${phase.phase} · schrumpft in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }
+    zoneLayer.bindTooltip(label, { permanent: true, direction: 'center', className: 'zone-tooltip' });
+  }
+}
+
 // ══════════════════════════════════════════════════════════
 // MAP CONTROLS
 // ══════════════════════════════════════════════════════════
@@ -1923,6 +1950,9 @@ function connectSpectatorSocket(gameId) {
     } else {
       roundEl.textContent = data.current_round ? `Round ${data.current_round}` : '--';
     }
+
+    // Shrinking zone — render the live current_zone + phase status
+    renderShrinkZone(data.zone, data.zone_phase);
   });
 
   // Real-time position updates

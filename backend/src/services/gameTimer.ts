@@ -20,6 +20,15 @@ const SHRINK_LAST_END = 0.90;    // last shrink finishes at 90% (final 10% = sho
 const SHRINK_HOLD_RATIO = 0.6;   // within each phase: 60% holding, 40% shrinking
 const SHRINK_MIN_RADIUS_M = 40;  // floor — final zone never smaller than ~this
 
+// Progressive shrink: each phase eats this share of the total shrink range
+// (1 - finalFactor). Front-loaded gently, escalating to a punchy final collapse —
+// the opposite of a geometric curve, which would make the first cut the harshest.
+const SHRINK_PHASE_SHARES = [0.2, 0.3, 0.5]; // must sum to 1, length === SHRINK_PHASES
+// Cumulative shrink done after phase k: [0, 0.2, 0.5, 1.0]
+const SHRINK_CUM_SHARES = SHRINK_PHASE_SHARES.reduce<number[]>(
+  (acc, s) => [...acc, acc[acc.length - 1] + s], [0],
+);
+
 // Last broadcast phase state per game, to detect holding -> shrinking transitions
 const lastZonePhaseState = new Map<string, string>();
 
@@ -44,7 +53,6 @@ export function zoneStateAt(elapsed: number, roundDuration: number, finalFactor:
   const phaseLen = (lastEnd - firstStart) / SHRINK_PHASES;
   const holdLen = phaseLen * SHRINK_HOLD_RATIO;
   const shrinkLen = phaseLen - holdLen;
-  const perPhaseFactor = Math.pow(finalFactor, 1 / SHRINK_PHASES);
 
   // Before the first shrink even approaches
   if (elapsed < firstStart) {
@@ -63,8 +71,8 @@ export function zoneStateAt(elapsed: number, roundDuration: number, finalFactor:
   const phaseIdx = Math.min(SHRINK_PHASES - 1, Math.floor((elapsed - firstStart) / phaseLen));
   const phaseStart = firstStart + phaseIdx * phaseLen;
   const holdEnd = phaseStart + holdLen;
-  const factorBefore = Math.pow(perPhaseFactor, phaseIdx);
-  const factorAfter = Math.pow(perPhaseFactor, phaseIdx + 1);
+  const factorBefore = 1 - SHRINK_CUM_SHARES[phaseIdx] * (1 - finalFactor);
+  const factorAfter = 1 - SHRINK_CUM_SHARES[phaseIdx + 1] * (1 - finalFactor);
 
   if (elapsed < holdEnd) {
     return {

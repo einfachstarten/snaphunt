@@ -200,14 +200,19 @@ export async function playerRoutes(app: FastifyInstance) {
     }
 
     if (!bestCandidate) {
-      // Last resort: project 150m directly away from opponent, no snap
+      // Last resort: no candidate satisfied the hard constraints. Still jitter the
+      // result so repeated rerolls always land on a visibly different spot — a
+      // deterministic fallback would make the reroll button look broken.
       if (opponent) {
         const awayBearing = (Math.atan2(
           Math.sin((playerAnchor.lng - opponent.lng) * Math.PI / 180) * Math.cos(playerAnchor.lat * Math.PI / 180),
           Math.cos(opponent.lat * Math.PI / 180) * Math.sin(playerAnchor.lat * Math.PI / 180) -
           Math.sin(opponent.lat * Math.PI / 180) * Math.cos(playerAnchor.lat * Math.PI / 180) * Math.cos((playerAnchor.lng - opponent.lng) * Math.PI / 180),
         ) * 180 / Math.PI + 360) % 360;
-        bestCandidate = { ...projectPoint(playerAnchor.lat, playerAnchor.lng, 150, awayBearing), distToAnchor: 150 };
+        // Bias away from the opponent, but spread ±75° and vary the distance.
+        const jBearing = awayBearing + (Math.random() - 0.5) * 150;
+        const jDist = 100 + Math.random() * 120;
+        bestCandidate = { ...projectPoint(playerAnchor.lat, playerAnchor.lng, jDist, jBearing), distToAnchor: jDist };
       } else {
         bestCandidate = { ...projectPoint(playerAnchor.lat, playerAnchor.lng, 100, Math.random() * 360), distToAnchor: 100 };
       }
